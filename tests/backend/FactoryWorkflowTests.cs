@@ -117,6 +117,16 @@ public sealed class FactoryWorkflowTests
     }
 
     [Fact]
+    public void GeneratedBrowserTestsBuildTheBackendBeforeStartingIt()
+    {
+        var project = SoftwareProject.Create(Guid.NewGuid(), "Inventory", "Track stock", platforms: ["dotnet", "react"])
+            with { Features = [new Feature("stock", "Stock", "Track stock", [])] };
+        var config = Assert.Single(Scaffold.Generate(project), a => a.Path == "tests/frontend/playwright.config.ts");
+        Assert.Contains("dotnet build ../../src/backend/Applications/Applications.csproj --no-restore -m:1 -nr:false && dotnet run --no-build", config.Content);
+        Assert.Contains("timeout: 180000", config.Content);
+    }
+
+    [Fact]
     public async Task StaleWritesAreRejected()
     {
         var store = new MemoryDocumentStore();

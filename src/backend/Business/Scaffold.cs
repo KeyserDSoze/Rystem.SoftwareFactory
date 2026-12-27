@@ -151,8 +151,8 @@ public static class Scaffold
                 {"name":"generated-e2e","private":true,"type":"module","devDependencies":{"@playwright/test":"1.66.1"}}
                 """);
             var backendServer = project.Platforms.Contains("dotnet") ? """
-                { command: 'dotnet run --no-restore --no-launch-profile --project ../../src/backend/Applications/Applications.csproj --urls http://127.0.0.1:5080',
-                  cwd: '.', url: 'http://127.0.0.1:5080/health', reuseExistingServer: false },
+                { command: 'dotnet build ../../src/backend/Applications/Applications.csproj --no-restore -m:1 -nr:false && dotnet run --no-build --no-restore --no-launch-profile --project ../../src/backend/Applications/Applications.csproj --urls http://127.0.0.1:5080',
+                  cwd: '.', url: 'http://127.0.0.1:5080/health', reuseExistingServer: false, timeout: 180000 },
                 """ : "";
             Add("tests/frontend/playwright.config.ts", """
                 import { defineConfig } from '@playwright/test';
@@ -162,7 +162,7 @@ public static class Scaffold
                   use: { baseURL: 'http://127.0.0.1:4173', browserName: 'chromium' },
                   webServer: [__BACKEND__
                     { command: 'npm --prefix ../../src/frontend run dev -- --host 127.0.0.1 --port 4173',
-                      cwd: '.', url: 'http://127.0.0.1:4173', reuseExistingServer: false }
+                      cwd: '.', url: 'http://127.0.0.1:4173', reuseExistingServer: false, timeout: 180000 }
                   ]
                 });
                 """.Replace("__BACKEND__", backendServer));
