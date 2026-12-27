@@ -23,6 +23,8 @@ values = {
     "Replicas__google__Token": env.get("FACTORY_GOOGLE_TOKEN", ""),
     "Replicas__onedrive__Token": env.get("FACTORY_ONEDRIVE_TOKEN", "")
 }
+if env.get("FACTORY_PAGES_ORIGIN"):
+    values["Cors__AllowedOrigins__0"] = env["FACTORY_PAGES_ORIGIN"]
 with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8") as file:
     for key, value in values.items():
         if "\n" in value or "\r" in value:

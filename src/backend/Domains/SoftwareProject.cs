@@ -158,6 +158,35 @@ public sealed record SoftwareProject(
         return Replace(artifacts, "src/", ProjectStage.CodeReady);
     }
 
+    public SoftwareProject ProposeArtifacts(Artifact[] artifacts)
+    {
+        if (artifacts is null || artifacts.Length is < 1 or > 12 ||
+            artifacts.Any(a => a is null || a.Content is null) || artifacts.Sum(a => (long)a.Content.Length) > 150_000)
+            throw new DomainException("Provide at most 12 bounded artifact changes.");
+        var stage = Stage switch
+        {
+            ProjectStage.ScriptReady => ProjectStage.ScriptReady,
+            ProjectStage.ScriptApproved or ProjectStage.TestsReady => ProjectStage.TestsReady,
+            ProjectStage.RedVerified or ProjectStage.CodeReady => ProjectStage.CodeReady,
+            _ => throw new DomainException("Artifact changes are unavailable at this stage.")
+        };
+        foreach (var artifact in artifacts)
+        {
+            Artifact.ValidatePath(artifact.Path);
+            bool allowed = Stage switch
+            {
+                ProjectStage.ScriptReady => new[] { "docker/", "infra/", "scripts/", "docs/", "quality/", "vapt/" }
+                    .Any(p => artifact.Path.StartsWith(p, StringComparison.Ordinal)),
+                ProjectStage.ScriptApproved or ProjectStage.TestsReady => artifact.Path.StartsWith("tests/", StringComparison.Ordinal),
+                _ => artifact.Path.StartsWith("src/", StringComparison.Ordinal)
+            };
+            if (!allowed) throw new DomainException("Artifact path does not match the current stage.");
+        }
+        var updated = Replace(artifacts, "", stage);
+        return stage == ProjectStage.TestsReady ? updated with { Red = null, Green = null } :
+            stage == ProjectStage.CodeReady ? updated with { Green = null } : updated;
+    }
+
     private SoftwareProject Replace(Artifact[] artifacts, string prefix, ProjectStage stage)
     {
         if (artifacts is null || artifacts.Length == 0) throw new DomainException("Artifacts are required.");
@@ -194,11 +223,13 @@ public sealed record AiIntegration(string Id, string BaseUrl, string Model, stri
     string Provider = "openai-compatible", string? ApiVersion = null);
 public sealed record RouteTarget(string IntegrationId);
 public sealed record RoleProfile(string Id, string Instructions, string Task, RouteTarget[]? Targets = null);
+public sealed record SquadProfile(string Id, string Task, string[] RoleIds, int Rounds = 1);
 public sealed record FactorySettings(
     string Language, AiIntegration[] Integrations,
-    Dictionary<string, RouteTarget[]> Routes, RoleProfile[] Roles)
+    Dictionary<string, RouteTarget[]> Routes, RoleProfile[] Roles, SquadProfile[]? Squads = null,
+    string[]? CopilotDisabledTools = null)
 {
-    public static readonly string[] Tasks = ["brainstorm", "analysis", "test-design", "implementation", "review"];
+    public static readonly string[] Tasks = ["brainstorm", "analysis", "test-design", "implementation", "review", "copilot"];
     public static FactorySettings Default() => new("en", [],
         Tasks.ToDictionary(t => t, _ => Array.Empty<RouteTarget>()),
         [new("brainstormer", "Propose diverse feature ideas and identify assumptions.", "brainstorm"),
@@ -211,6 +242,9 @@ public sealed record FactorySettings(
     {
         if (Language is not ("en" or "it") || Integrations is null || Routes is null || Roles is null)
             throw new DomainException("Invalid settings.");
+        if (CopilotDisabledTools is not null && (CopilotDisabledTools.Length > 100 ||
+            CopilotDisabledTools.Any(string.IsNullOrWhiteSpace) || CopilotDisabledTools.Distinct().Count() != CopilotDisabledTools.Length))
+            throw new DomainException("Invalid Copilot tool settings.");
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var integration in Integrations)
             if (integration is null || string.IsNullOrWhiteSpace(integration.Id) || !ids.Add(integration.Id) ||
@@ -227,5 +261,13 @@ public sealed record FactorySettings(
             !Tasks.Contains(r.Task) || (r.Targets is not null && r.Targets.Any(t => t is null || !ids.Contains(t.IntegrationId)))) ||
             Roles.Select(r => r.Id).Distinct().Count() != Roles.Length)
             throw new DomainException("Roles must have unique IDs, instructions and known tasks.");
+        var squads = Squads ?? [];
+        if (squads.Length > Tasks.Length || squads.Any(s => s is null || string.IsNullOrWhiteSpace(s.Id) ||
+            !Tasks.Contains(s.Task) || s.Rounds is < 1 or > 3 || s.RoleIds is null || s.RoleIds.Length is < 1 or > 12 ||
+            s.RoleIds.Distinct().Count() != s.RoleIds.Length ||
+            s.RoleIds.Any(id => !Roles.Any(r => r.Id == id && r.Task == s.Task))) ||
+            squads.Select(s => s.Id).Distinct().Count() != squads.Length ||
+            squads.Select(s => s.Task).Distinct().Count() != squads.Length)
+            throw new DomainException("Squads require unique IDs and tasks, matching roles and one to three rounds.");
     }
 }

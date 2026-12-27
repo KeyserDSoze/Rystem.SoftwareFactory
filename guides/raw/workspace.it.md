@@ -18,6 +18,16 @@ Apri un progetto e avvia l’autopilot. Controlla funzionalità, criteri di acce
 
 Accoda la verifica nelle fasi rosso e verde. Aggiorna il progetto per vedere il risultato dell’esecutore. Puoi correggere e ripetere una verifica fallita. Scarica l’archivio per esaminare file ed evidenze.
 
+## Copilot e squadre
+
+Apri Copilot dalla barra superiore per chiedere informazioni sulla pagina o sul progetto selezionato. Controlla le proposte e scegli se applicarle, rifiutarle o annullarle. In Squadre AI configura ruoli, priorità dei modelli e squadre per attività. Il progetto mostra il piano e i checkpoint completati.
+
+L’autopilot può fermarsi per approvare disegno e struttura. Imposta i limiti delle chiamate AI e delle correzioni prima di avviarlo.
+
+![Squadre AI](../images/teams-it.png)
+
+![Pannello Copilot](../images/copilot-it.png)
+
 ## Note operative
 
-L’esecutore deve essere in funzione. La verifica delle piattaforme native non è ancora disponibile. Mantieni privati i token e usa HTTPS per l’accesso remoto.
+L’esecutore deve essere in funzione. La verifica nativa richiede un worker nativo configurato separatamente. Mantieni privati i token e usa HTTPS per l’accesso remoto.

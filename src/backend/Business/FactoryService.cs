@@ -67,22 +67,9 @@ public sealed class FactoryService(IDocumentStore store, IAiRouter ai, ISettings
             artifacts = relevant, project.Red, project.Green, failure }, Json);
     }
 
-    private async Task<string> Ask(FactorySettings settings, string task, string instruction, string input, CancellationToken ct)
-    {
-        var roles = settings.Roles.Where(r => r.Task == task).ToArray();
-        if (roles.Length == 0) return await ai.Complete(settings, task, instruction, input, ct);
-        string response = "";
-        foreach (var role in roles)
-        {
-            var routed = role.Targets is { Length: > 0 }
-                ? settings with { Routes = new(settings.Routes) { [task] = role.Targets } } : settings;
-            response = await ai.Complete(routed, task, instruction + "\nRole: " + role.Instructions +
-                "\nUse the requested output language: " + settings.Language + ". Keep JSON keys unchanged.",
-                input, ct);
-            input += "\nPrevious role " + role.Id + ":\n" + response;
-        }
-        return response;
-    }
+    private Task<string> Ask(FactorySettings settings, string task, string instruction, string input,
+        Guid projectId, long revision, CancellationToken ct) =>
+        new SquadExecution(store, ai).Run(settings, task, instruction, input, projectId, revision, ct);
 
     public async Task<Stored<SoftwareProject>> Advance(Guid id, long revision, CancellationToken ct)
     {
@@ -95,7 +82,7 @@ public sealed class FactoryService(IDocumentStore store, IAiRouter ai, ISettings
         switch (p.Stage)
         {
             case ProjectStage.Draft:
-                var ideas = await Ask(settings, "brainstorm", "Propose a feature hierarchy for this software. Include assumptions and edge cases.", context, ct);
+                var ideas = await Ask(settings, "brainstorm", "Propose a feature hierarchy for this software. Include assumptions and edge cases.", context, id, revision, ct);
                 var design = await Ask(settings, "analysis", """
                     Return only JSON of the form
                     {"features":[{"id":"stock","name":"Stock","description":"Requirements","children":[],
@@ -103,22 +90,22 @@ public sealed class FactoryService(IDocumentStore store, IAiRouter ai, ISettings
                     "featureIds":["stock"],"steps":["Step"],"expected":"Observable result"}]}]}.
                     Refine the ideas into functional requirements. Use unique lowercase slugs.
                     Each feature needs acceptance criteria and test flows. Include cross-feature flows where appropriate.
-                    """, context + "\nIdeas:\n" + ideas, ct);
+                    """, context + "\nIdeas:\n" + ideas, id, revision, ct);
                 next = p.SetDesign(Parse<FeatureResponse>(design).Features);
                 break;
             case ProjectStage.DesignApproved:
                 next = p.SetScript(Scaffold.Generate(p, settings.Language));
                 break;
             case ProjectStage.ScriptApproved:
-                var tests = await Ask(settings, "test-design", "Write failing tests first for the approved features. Tests must compile against the scaffold. For new .NET types use reflection to assert their existence before implementation. Use meaningful assertions and reference flow IDs. Return only JSON {\"artifacts\":[{\"path\":\"tests/...\",\"content\":\"...\"}]}. Use xUnit for .NET and Playwright for web. Cover cross-feature flows through the web and API where applicable. Include guide capture tests that save screenshots under guides/images when CAPTURE_GUIDES is set. You may replace starter files under tests/. For iOS use tests/ios/Unit and tests/ios/UI. For Android use tests/android/unit and tests/android/instrumented. For Unreal put all automation tests in tests/unreal/FactoryTests.cpp, included by the game module. For Blender use unittest files in tests/blender named test_*.py. Include test commands in a Markdown artifact under tests/.", context, ct);
+                var tests = await Ask(settings, "test-design", "Write failing tests first for the approved features. Tests must compile against the scaffold. For new .NET types use reflection to assert their existence before implementation. Use meaningful assertions and reference flow IDs. Return only JSON {\"artifacts\":[{\"path\":\"tests/...\",\"content\":\"...\"}]}. Use xUnit for .NET and Playwright for web. Cover cross-feature flows through the web and API where applicable. Include guide capture tests that save screenshots under guides/images when CAPTURE_GUIDES is set. You may replace starter files under tests/. For iOS use tests/ios/Unit and tests/ios/UI. For Android use tests/android/unit and tests/android/instrumented. For Unreal put all automation tests in tests/unreal/FactoryTests.cpp, included by the game module. For Blender use unittest files in tests/blender named test_*.py. Include test commands in a Markdown artifact under tests/.", context, id, revision, ct);
                 next = p.SetTests(Parse<ArtifactResponse>(tests).Artifacts);
                 break;
             case ProjectStage.RedVerified:
-                var code = await Ask(settings, "implementation", "Implement the approved features to pass the recorded failing tests. Return only JSON {\"artifacts\":[{\"path\":\"src/...\",\"content\":\"...\"}]}. Preserve existing files and use the selected platforms and DDD layers.", context, ct);
+                var code = await Ask(settings, "implementation", "Implement the approved features to pass the recorded failing tests. Return only JSON {\"artifacts\":[{\"path\":\"src/...\",\"content\":\"...\"}]}. Preserve existing files and use the selected platforms and DDD layers.", context, id, revision, ct);
                 next = p.SetCode(Parse<ArtifactResponse>(code).Artifacts);
                 break;
             case ProjectStage.GreenVerified:
-                var review = await Ask(settings, "review", "Review the implementation, tests and evidence. Return a concise Markdown review with risks and missing coverage. Do not claim unverified results.", context, ct);
+                var review = await Ask(settings, "review", "Review the implementation, tests and evidence. Return a concise Markdown review with risks and missing coverage. Do not claim unverified results.", context, id, revision, ct);
                 next = p.SetReview(review);
                 break;
             default:
@@ -145,7 +132,7 @@ public sealed class FactoryService(IDocumentStore store, IAiRouter ai, ISettings
         var answer = await Ask(settings, task,
             "Correct the relevant files based on the verification report. Return only JSON " +
             "{\"artifacts\":[{\"path\":\"REPLACE_PATH\",\"content\":\"complete file content\"}]}. " +
-            "All paths must start with " + prefix + ". Do not weaken tests to hide defects.", context, ct);
+            "All paths must start with " + prefix + ". Do not weaken tests to hide defects.", context, id, revision, ct);
         var files = Parse<ArtifactResponse>(answer).Artifacts;
         var next = p.Stage == ProjectStage.TestsReady ? p.RepairTests(files) : p.RepairCode(files);
         return new(next, await store.Save("project", id.ToString(), next, revision, ct));

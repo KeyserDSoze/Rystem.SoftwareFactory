@@ -1,0 +1,155 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { request, type Feature, type Project, type Stored } from '../lib/api';
+import { Button } from './ui/button';
+import { Textarea } from './ui/input';
+
+type Context = { page: string; projectId: string | null; artifactPath: string | null };
+type Message = { role: string; text: string; tools: string[]; proposalId?: string | null };
+type Session = { id: string; messages: Message[]; updatedAt: string };
+type Proposal = { id: string; description: string; status: string; beforeStage: string; afterStage: string;
+  beforeFeatures: Feature[]; afterFeatures: Feature[]; changes: { path: string; before: string | null; after: string }[] };
+type TeamProposal = { id: string; status: string; beforeRoles: unknown[]; afterRoles: unknown[];
+  beforeSquads: unknown[]; afterSquads: unknown[] };
+export type Tool = { id: string; scope: string; description: string; arguments: string; proposes: boolean };
+type Preferences = { disabled: string[] };
+
+export function CopilotPanel({ context, connected, italian, onClose, onProject, onSettings }: {
+  context: Context; connected: boolean; italian: boolean; onClose: () => void; onProject: (p: Stored<Project>) => void; onSettings: () => void;
+}) {
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [session, setSession] = useState<Session | null>(null);
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [teams, setTeams] = useState<TeamProposal[]>([]);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [reload, setReload] = useState(0);
+  const { page, projectId, artifactPath } = context;
+  const tr = (en: string, it: string) => italian ? it : en;
+  useEffect(() => {
+    let active = true;
+    setSession(null); setSessions([]); setProposals([]); setTeams([]); setError(''); setMessage('');
+    if (connected) {
+      const query = new URLSearchParams({ page, ...(projectId ? { projectId } : {}) });
+      void request<Session[]>('/copilot/sessions?' + query).then(s => {
+        if (active) { setSessions(s); setSession(s[0] ?? null); }
+      }).catch(e => { if (active) setError(String(e.message ?? e)); });
+    }
+    return () => { active = false; };
+  }, [page, projectId, connected, reload]);
+  useEffect(() => {
+    let active = true;
+    if (connected && projectId) void request<Proposal[]>('/projects/' + projectId + '/proposals')
+      .then(p => { if (active) setProposals(p); }).catch(e => { if (active) setError(String(e.message ?? e)); });
+    if (connected && (page === 'settings' || page === 'teams')) void request<TeamProposal[]>('/copilot/team-proposals')
+      .then(p => { if (active) setTeams(p); }).catch(e => { if (active) setError(String(e.message ?? e)); });
+    return () => { active = false; };
+  }, [connected, page, projectId, session]);
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!message.trim() || busy) return;
+    setBusy(true); setError('');
+    try {
+      const result = await request<Stored<Session>>('/copilot/turn', 'POST', { context, sessionId: session?.id ?? null, message });
+      setSession(result.value); setSessions(old => [result.value, ...old.filter(s => s.id !== result.value.id)]); setMessage('');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Copilot request failed.'); }
+    finally { setBusy(false); }
+  };
+  const decide = async (id: string, undo: boolean, reject: boolean) => {
+    setBusy(true); setError('');
+    try {
+      const result = await request<Stored<Project>>('/copilot/proposals/' + id + '/decide', 'POST', { undo, reject });
+      onProject(result);
+      if (projectId) setProposals(await request<Proposal[]>('/projects/' + projectId + '/proposals'));
+    } catch (e) { setError(e instanceof Error ? e.message : 'Decision failed.'); }
+    finally { setBusy(false); }
+  };
+  const decideTeam = async (id: string, undo: boolean, reject: boolean) => {
+    setBusy(true); setError('');
+    try {
+      await request('/copilot/team-proposals/' + id + '/decide', 'POST', { undo, reject });
+      onSettings();
+      setTeams(await request<TeamProposal[]>('/copilot/team-proposals'));
+    } catch (e) { setError(e instanceof Error ? e.message : 'Decision failed.'); }
+    finally { setBusy(false); }
+  };
+  return <aside className="copilot-panel" aria-label="Copilot">
+    <div className="copilot-head"><div><strong>Copilot</strong><small>{tr('Context', 'Contesto')} · {page}{artifactPath ? ' · ' + artifactPath : ''}</small></div>
+      <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close Copilot">×</Button></div>
+    {!connected ? <p>{tr('Connect to the API in Settings first.', 'Connettiti prima alle API nelle impostazioni.')}</p> : <>
+      <div className="copilot-controls"><Button variant="secondary" size="sm" disabled={busy} onClick={() => { setSession(null); setMessage(''); }}>
+        {tr('New conversation', 'Nuova conversazione')}</Button>
+        {sessions.length > 0 && <select className="ui-input" aria-label="Conversation" value={session?.id ?? ''} disabled={busy}
+          onChange={e => setSession(sessions.find(s => s.id === e.target.value) ?? null)}>
+          <option value="">{tr('New conversation', 'Nuova conversazione')}</option>
+          {sessions.map(s => <option key={s.id} value={s.id}>{new Date(s.updatedAt).toLocaleString()}</option>)}
+        </select>}</div>
+      <div className="copilot-messages" aria-live="polite">
+        {!session && <p>{tr('Ask about this page, or request a design proposal.', 'Chiedi informazioni sulla pagina o una proposta di progettazione.')}</p>}
+        {session?.messages.map((m, index) => {
+          const proposal = proposals.find(p => p.id === m.proposalId);
+          const team = teams.find(p => p.id === m.proposalId);
+          return <div key={index} className={'copilot-message ' + m.role}><small>{m.role === 'user' ? tr('You', 'Tu') : 'Copilot'}</small>
+            <p>{m.text}</p>{m.tools.length > 0 && <small>{tr('Tools', 'Strumenti')} · {m.tools.join(', ')}</small>}
+            {proposal && <div className="proposal"><strong>{proposal.description}</strong><p>{proposal.beforeStage} → {proposal.afterStage}</p>
+              <details><summary>{tr('Preview changes', 'Anteprima modifiche')}</summary>
+                <pre>{JSON.stringify(proposal.changes.length ? proposal.changes :
+                  { before: proposal.beforeFeatures, after: proposal.afterFeatures }, null, 2)}</pre></details>
+              <div className="action-row">{proposal.status === 'pending' && <>
+                <Button size="sm" disabled={busy} onClick={() => void decide(proposal.id, false, false)}>{tr('Apply', 'Applica')}</Button>
+                <Button variant="secondary" size="sm" disabled={busy} onClick={() => void decide(proposal.id, false, true)}>{tr('Reject', 'Rifiuta')}</Button>
+              </>}{proposal.status === 'applied' && <Button variant="secondary" size="sm" disabled={busy}
+                onClick={() => void decide(proposal.id, true, false)}>{tr('Undo', 'Annulla')}</Button>}
+                <small>{proposal.status}</small></div></div>}
+            {team && <div className="proposal"><strong>{tr('Update roles and squads', 'Aggiorna ruoli e squadre')}</strong>
+              <details><summary>{tr('Preview changes', 'Anteprima modifiche')}</summary><pre>{JSON.stringify(team, null, 2)}</pre></details>
+              <div className="action-row">{team.status === 'pending' && <>
+                <Button size="sm" disabled={busy} onClick={() => void decideTeam(team.id, false, false)}>{tr('Apply', 'Applica')}</Button>
+                <Button variant="secondary" size="sm" disabled={busy} onClick={() => void decideTeam(team.id, false, true)}>{tr('Reject', 'Rifiuta')}</Button>
+              </>}{team.status === 'applied' && <Button variant="secondary" size="sm" disabled={busy}
+                onClick={() => void decideTeam(team.id, true, false)}>{tr('Undo', 'Annulla')}</Button>}<small>{team.status}</small></div>
+            </div>}
+          </div>;
+        })}
+      </div>
+      {error && <div className="alert error" role="alert">{error}<Button variant="ghost" size="sm" onClick={() => setReload(x => x + 1)}>↻</Button></div>}
+      <form className="copilot-form" onSubmit={e => void send(e)}>
+        <Textarea aria-label="Copilot message" maxLength={8000} value={message} onChange={e => setMessage(e.target.value)}
+          placeholder={tr('Ask Copilot…', 'Chiedi a Copilot…')} required/>
+        <Button disabled={busy || !message.trim()}>{busy ? '…' : tr('Send', 'Invia')}</Button>
+      </form>
+    </>}
+  </aside>;
+}
+
+export function CopilotTools({ connected, italian, onSaved }: { connected: boolean; italian: boolean; onSaved: () => void }) {
+  const [tools, setTools] = useState<Tool[]>([]);
+  const [prefs, setPrefs] = useState<Stored<Preferences> | null>(null);
+  const [status, setStatus] = useState('');
+  useEffect(() => {
+    if (!connected) { setPrefs(null); return; }
+    void Promise.all([request<Tool[]>('/copilot/tools'), request<Stored<Preferences>>('/copilot/preferences')])
+      .then(([t, p]) => { setTools(t); setPrefs(p); }).catch(e => setStatus(String(e.message ?? e)));
+  }, [connected]);
+  const save = async () => {
+    if (!prefs) return;
+    try {
+      setPrefs(await request<Stored<Preferences>>('/copilot/preferences', 'PUT', prefs));
+      onSaved();
+      setStatus(italian ? 'Salvato' : 'Saved');
+    } catch (e) { setStatus(e instanceof Error ? e.message : 'Save failed.'); }
+  };
+  return <section className="ui-card panel"><h2>Copilot · {italian ? 'Strumenti' : 'Tools'}</h2>
+    <p>{italian ? 'Abilita gli strumenti disponibili al Copilot. Le modifiche richiedono approvazione.' :
+      'Enable tools for Copilot. Changes require approval.'}</p>
+    {prefs && tools.map(t => <label className="tool-setting" key={t.id}>
+      <input type="checkbox" checked={!prefs.value.disabled.includes(t.id)} onChange={e => {
+        const disabled = new Set(prefs.value.disabled);
+        if (e.target.checked) disabled.delete(t.id); else disabled.add(t.id);
+        setPrefs({ ...prefs, value: { disabled: [...disabled] } });
+      }}/><span><strong>{t.id} · {t.scope}</strong><small>{t.description}{t.proposes ? ' · approval' : ''}</small></span>
+    </label>)}
+    <Button disabled={!prefs} onClick={() => void save()}>{italian ? 'Salva strumenti' : 'Save tools'}</Button>
+    {status && <p role="status">{status}</p>}
+  </section>;
+}

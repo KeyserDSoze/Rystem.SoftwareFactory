@@ -7,3 +7,9 @@ Per avviare l’ambiente locale installa Docker Compose e Python 3, poi esegui `
 La verifica dei progetti richiede l’esecutore descritto in [operations](docs/operations.md). Il worker Linux supporta .NET e React. Per iOS, Android, Unreal e Blender configura il [worker nativo](docs/native-worker.md) su un Mac Apple Silicon dedicato con le immagini VM e gli SDK necessari.
 
 Le guide illustrate sono disponibili in [inglese](guides/dist/workspace.en.pdf) e [italiano](guides/dist/workspace.it.pdf).
+
+## Copilot, squadre e pubblicazione
+
+Il Copilot usa strumenti contestuali e propone modifiche da approvare. Le squadre AI hanno ruoli, modelli e cicli configurabili. L’autopilot mostra il piano e i checkpoint e può fermarsi alle approvazioni.
+
+Le istruzioni per pubblicare la UI su GitHub Pages sono in [GitHub Pages](docs/pages.md). API e worker devono essere ospitati separatamente. Per i dettagli operativi consulta [Copilot e squadre](docs/copilot.md).

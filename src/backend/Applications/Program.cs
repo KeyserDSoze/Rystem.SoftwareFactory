@@ -43,6 +43,16 @@ builder.Services.AddScoped<ISettingsReplica, SettingsReplica>();
 builder.Services.AddScoped<FactoryService>();
 builder.Services.AddScoped<VerificationQueue>();
 builder.Services.AddScoped<Autopilot>();
+builder.Services.AddScoped<Copilot>();
+var origins = (builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
+    .Where(x => !string.IsNullOrWhiteSpace(x)).ToArray();
+foreach (var origin in origins)
+    if (!Uri.TryCreate(origin, UriKind.Absolute, out var u) || u.Scheme != "https" ||
+        u.AbsolutePath != "/" || u.Query.Length != 0 || u.Fragment.Length != 0 || u.UserInfo.Length != 0)
+        throw new InvalidOperationException("CORS origins must be HTTPS origins without paths.");
+if (origins.Length > 0)
+    builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(origins.Select(x => x.TrimEnd('/')).ToArray())
+        .AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddHostedService<Factory.Applications.AutopilotWorker>();
 var memory = builder.Configuration.GetValue<bool>("Storage:UseMemory");
 if (memory)
@@ -58,6 +68,7 @@ else
 
 var app = builder.Build();
 if (!memory) await app.Services.GetRequiredService<PostgresDocumentStore>().Initialize(CancellationToken.None);
+if (origins.Length > 0) app.UseCors();
 
 static bool Matches(string? supplied, string? expected)
 {
@@ -113,8 +124,29 @@ api.MapGet("/projects/{id:guid}/autopilot", async (Guid id, Autopilot pilot, Can
     var session = await pilot.Get(id, ct);
     return session is null ? Results.NoContent() : Results.Ok(session.Value);
 });
-api.MapPost("/projects/{id:guid}/autopilot/start", (Guid id, AutopilotStart r, Autopilot pilot, CancellationToken ct) => pilot.Start(id, r.MaxRepairs, ct));
+api.MapPost("/projects/{id:guid}/autopilot/start", (Guid id, AutopilotStart r, Autopilot pilot, CancellationToken ct) =>
+    pilot.Start(id, r.MaxRepairs, ct, r.MaxAiCalls, r.AutoApproveDesign, r.AutoApproveScaffold));
+api.MapGet("/projects/{id:guid}/autopilot/plan", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Plan(id, ct));
 api.MapPost("/projects/{id:guid}/autopilot/stop", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Stop(id, ct));
+api.MapPost("/projects/{id:guid}/autopilot/resume", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Resume(id, ct));
+api.MapGet("/projects/{id:guid}/checkpoints", async (Guid id, FactoryService s, IDocumentStore store, IAiRouter ai, CancellationToken ct) =>
+{
+    await s.Project(id, ct);
+    return await new SquadExecution(store, ai).History(id, ct);
+});
+api.MapGet("/projects/{id:guid}/proposals", (Guid id, Copilot c, CancellationToken ct) => c.Proposals(id, ct));
+api.MapGet("/copilot/tools", () => Copilot.Tools);
+api.MapGet("/copilot/preferences", (Copilot c, CancellationToken ct) => c.Preferences(ct));
+api.MapPut("/copilot/preferences", (CopilotPreferencesRequest r, Copilot c, CancellationToken ct) =>
+    c.SavePreferences(r.Value, r.Revision, ct));
+api.MapGet("/copilot/sessions", (string page, Guid? projectId, Copilot c, CancellationToken ct) => c.Sessions(page, projectId, ct));
+api.MapPost("/copilot/turn", (CopilotTurnRequest r, Copilot c, CancellationToken ct) =>
+    c.Turn(r.Context, r.SessionId, r.Message, ct));
+api.MapPost("/copilot/proposals/{id:guid}/decide", (Guid id, CopilotDecision r, Copilot c, CancellationToken ct) =>
+    c.Decide(id, r.Undo, r.Reject, ct));
+api.MapGet("/copilot/team-proposals", (Copilot c, CancellationToken ct) => c.TeamProposals(ct));
+api.MapPost("/copilot/team-proposals/{id:guid}/decide", (Guid id, CopilotDecision r, Copilot c, CancellationToken ct) =>
+    c.DecideTeam(id, r.Undo, r.Reject, ct));
 api.MapPost("/projects/{id:guid}/repair", (Guid id, RevisionRequest r, FactoryService s, CancellationToken ct) => s.Repair(id, r.Revision, ct));
 api.MapPost("/projects/{id:guid}/run", async (Guid id, RevisionRequest r, FactoryService s, CancellationToken ct) =>
 {
@@ -163,9 +195,12 @@ public sealed record CreateProject(string Name, string Brief, Guid? SuiteId, str
 public sealed record RevisionRequest(long Revision);
 public sealed record DesignRequest(long Revision, Feature[] Features);
 public sealed record SettingsRequest(long Revision, FactorySettings Value);
+public sealed record CopilotPreferencesRequest(long Revision, CopilotPreferences Value);
+public sealed record CopilotTurnRequest(CopilotContext Context, Guid? SessionId, string Message);
+public sealed record CopilotDecision(bool Undo = false, bool Reject = false);
 public sealed record ReplicaRequest(string Target);
 public sealed record ReplicaImport(string Target, long Revision);
 public sealed record ClaimRequest(string[]? Capabilities);
 public sealed record CompletionRequest(Guid Lease, bool ExpectedFailure, bool Passed, string Summary, bool InfrastructureError = false);
 
-public sealed record AutopilotStart(int MaxRepairs);
+public sealed record AutopilotStart(int MaxRepairs, int MaxAiCalls = 100, bool AutoApproveDesign = true, bool AutoApproveScaffold = true);

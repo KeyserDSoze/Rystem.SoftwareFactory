@@ -3,14 +3,16 @@ import { Button } from './components/ui/button';
 import { Card } from './components/ui/card';
 import { Input, Textarea } from './components/ui/input';
 import { Icon } from './components/icons';
+import { CopilotPanel, CopilotTools } from './components/CopilotPanel';
+import { TeamPlanner } from './components/TeamPlanner';
 import { actionsFor, type Stage } from './lib/stages';
-import { defaultSettings, download, request, tasks, type Autopilot, type Feature, type Job, type Project, type Settings, type Stored, type Suite } from './lib/api';
+import { apiBase, normalizeApiBase, defaultSettings, download, request, tasks, type Autopilot, type PlanStep, type Feature, type Job, type Project, type Settings, type Stored, type Suite } from './lib/api';
 
-type View = 'projects' | 'suites' | 'quality' | 'settings';
+type View = 'projects' | 'suites' | 'quality' | 'settings' | 'teams';
 type Lang = 'en' | 'it';
 const words = {
   en: {
-    workspace: 'Workspace', projects: 'Projects', suites: 'Software suites', quality: 'Quality & tests', settings: 'Settings',
+    workspace: 'Workspace', projects: 'Projects', suites: 'Software suites', quality: 'Quality & tests', settings: 'Settings', teams: 'AI teams',
     overview: 'Overview', newProject: 'New project', hero: 'From idea to tested software.',
     intro: 'Design features, generate project scaffolds and build with a guided, test-driven workflow.',
     start: 'Create project', workflow: 'Workflow', design: 'Design', script: 'Scaffold', build: 'Build & verify',
@@ -30,7 +32,7 @@ const words = {
     stages: ['Design', 'Scaffold', 'Tests', 'Implementation', 'Review']
   },
   it: {
-    workspace: 'Area di lavoro', projects: 'Progetti', suites: 'Suite software', quality: 'Qualità e test', settings: 'Impostazioni',
+    workspace: 'Area di lavoro', projects: 'Progetti', suites: 'Suite software', quality: 'Qualità e test', settings: 'Impostazioni', teams: 'Squadre AI',
     overview: 'Panoramica', newProject: 'Nuovo progetto', hero: 'Dall’idea al software verificato.',
     intro: 'Progetta le funzionalità, genera la struttura e sviluppa con un flusso guidato basato sui test.',
     start: 'Crea progetto', workflow: 'Flusso di lavoro', design: 'Progettazione', script: 'Struttura', build: 'Sviluppo e verifica',
@@ -116,9 +118,16 @@ export default function App() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [autopilot, setAutopilot] = useState<Autopilot | null>(null);
   const [maxRepairs, setMaxRepairs] = useState(2);
+  const [maxAiCalls, setMaxAiCalls] = useState(100);
+  const [autoDesign, setAutoDesign] = useState(true);
+  const [autoScaffold, setAutoScaffold] = useState(true);
+  const [plan, setPlan] = useState<PlanStep[]>([]);
   const [settings, setSettings] = useState<Stored<Settings>>({ value: structuredClone(defaultSettings), revision: 0 });
   const [connected, setConnected] = useState(false);
   const [token, setToken] = useState('');
+  const [serverUrl, setServerUrl] = useState(() => { try { return apiBase(); } catch { return ''; } });
+  const [copilotOpen, setCopilotOpen] = useState(false);
+  const [checkpoints, setCheckpoints] = useState<{ projectRevision: number; task: string; roleId: string; round: number; completedAt: string }[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -195,15 +204,28 @@ export default function App() {
     }, 5000);
     return () => window.clearInterval(timer);
   }, [selectedId, autopilot?.status]);
+  useEffect(() => {
+    if (!selectedId || !connected) { setCheckpoints([]); setPlan([]); return; }
+    let active = true;
+    void request<typeof checkpoints>('/projects/' + selectedId + '/checkpoints')
+      .then(x => { if (active) setCheckpoints(x); }).catch(() => { if (active) setCheckpoints([]); });
+    void request<PlanStep[]>('/projects/' + selectedId + '/autopilot/plan')
+      .then(x => { if (active) setPlan(x); }).catch(() => { if (active) setPlan([]); });
+    return () => { active = false; };
+  }, [selectedId, selected?.revision, connected]);
   const toggleAutopilot = () => {
     if (!selected) return;
-    const running = autopilot?.status === 'running';
+    const running = autopilot?.status === 'running' || autopilot?.status === 'waiting';
     if (!running && !window.confirm('Start fully automatic mode? Design and scaffold will be approved automatically. AI calls and verification jobs may incur costs.')) return;
     void perform(async () => {
       const pilot = await request<Autopilot>(`/projects/${selected.value.id}/autopilot/${running ? 'stop' : 'start'}`,
-        'POST', running ? {} : { maxRepairs });
+        'POST', running ? {} : { maxRepairs, maxAiCalls, autoApproveDesign: autoDesign, autoApproveScaffold: autoScaffold });
       setAutopilot(pilot);
     });
+  };
+  const resumeAutopilot = () => {
+    if (!selected) return;
+    void perform(async () => setAutopilot(await request<Autopilot>(`/projects/${selected.value.id}/autopilot/resume`, 'POST', {})));
   };
   const saveSettings = () => void perform(async () => {
     const result = await request<Stored<Settings>>('/settings', 'PUT', settings);
@@ -219,6 +241,7 @@ export default function App() {
     });
   };
   const nav = [{ key: 'projects' as const, icon: 'grid', label: t.projects }, { key: 'suites' as const, icon: 'layers', label: t.suites },
+    { key: 'teams' as const, icon: 'users', label: t.teams },
     { key: 'quality' as const, icon: 'flask', label: t.quality }, { key: 'settings' as const, icon: 'settings', label: t.settings }];
   const project = selected?.value;
   const actionName = project ? actionsFor(project.stage)[0] : undefined;
@@ -237,6 +260,7 @@ export default function App() {
     <main className="main">
       <header className="topbar"><div className="breadcrumbs">{t.workspace}<span>/</span><strong>{nav.find(n => n.key === view)?.label}</strong></div>
         <div className="top-actions"><select aria-label={t.language} value={lang} onChange={e => setLang(e.target.value as Lang)}><option value="en">EN</option><option value="it">IT</option></select>
+          <Button variant="secondary" size="sm" onClick={() => setCopilotOpen(x => !x)} aria-expanded={copilotOpen}><Icon name="spark" size={16}/> Copilot</Button>
           <Button variant="secondary" size="sm" onClick={() => navigate('settings')}><i className={connected ? 'dot on' : 'dot'}/>{connected ? t.connected : t.connection}</Button></div>
       </header>
       <div className="content">
@@ -273,12 +297,23 @@ export default function App() {
                 <select className="ui-input" value={maxRepairs} onChange={e => setMaxRepairs(Number(e.target.value))}>
                   {[0, 1, 2, 3, 4, 5].map(n => <option key={n}>{n}</option>)}
                 </select></label>}
+              {autopilot?.status !== 'running' && autopilot?.status !== 'waiting' && <>
+                <label>{lang === 'it' ? 'Limite chiamate AI' : 'AI call limit'}<Input type="number" min={1} max={1000} value={maxAiCalls} onChange={e => setMaxAiCalls(Number(e.target.value))}/></label>
+                <label className="check-label"><input type="checkbox" checked={autoDesign} onChange={e => setAutoDesign(e.target.checked)}/>{lang === 'it' ? 'Approva progetto automaticamente' : 'Auto-approve design'}</label>
+                <label className="check-label"><input type="checkbox" checked={autoScaffold} onChange={e => setAutoScaffold(e.target.checked)}/>{lang === 'it' ? 'Approva struttura automaticamente' : 'Auto-approve scaffold'}</label>
+              </>}
               <Button variant="secondary" disabled={busy} onClick={toggleAutopilot}>
-                {autopilot?.status === 'running' ? 'Stop automatic mode' : 'Start full autopilot'}
+                {autopilot?.status === 'running' || autopilot?.status === 'waiting' ? 'Stop automatic mode' : 'Start full autopilot'}
               </Button>
+              {(autopilot?.status === 'stopped' || autopilot?.status === 'failed' || autopilot?.status === 'waiting') &&
+                <Button variant="secondary" disabled={busy} onClick={resumeAutopilot}>{lang === 'it' ? 'Riprendi' : 'Resume'}</Button>}
               {autopilot && <span className="pill">{autopilot.status} · {autopilot.repairs}/{autopilot.maxRepairs}</span>}
             </div>}
             {autopilot?.message && <p>{autopilot.message}</p>}
+            <details><summary>{lang === 'it' ? 'Piano delle squadre' : 'Team execution plan'}</summary>
+              {plan.map(p => <p key={p.task}>{p.task} · {p.roles.join(' → ') || 'default'} · {p.rounds} × · {p.calls} AI</p>)}</details>
+            <details><summary>{lang === 'it' ? 'Checkpoint delle chiamate AI' : 'AI call checkpoints'} · {checkpoints.length}</summary>
+              {checkpoints.map((c, i) => <p key={i}>{c.task} · {c.roleId} · {c.round} · r{c.projectRevision} · {new Date(c.completedAt).toLocaleString()}</p>)}</details>
           </Card>
           {project.features.length > 0 && <Card className="panel"><h2>{t.features}</h2><FeatureTree items={project.features}/>
             {project.stage === 'DesignReady' && (designEdit === null
@@ -311,9 +346,35 @@ export default function App() {
           }}><option value="">{t.select}</option>{projects.map(p => <option value={p.value.id} key={p.value.id}>{p.value.name}</option>)}</select></label>
           {qualityId && (jobs.length ? jobs.map(j => <div className="job" key={j.id}><span className="pill">{j.phase} · {j.status}</span><pre>{j.summary}</pre></div>) : <p>{t.noEvidence}</p>)}</Card>
         </>}
+        {view === 'teams' && <>
+          <div className="page-heading"><div><div className="eyebrow">{t.workspace}</div><h1>{t.teams}</h1></div>
+            <Button disabled={busy || !connected} onClick={saveSettings}>{t.save}</Button></div>
+          <Card className="panel"><h2>{t.roles}</h2>
+            {settings.value.roles.map((role, i) => <div className="team-card" key={i}>
+              <label>ID<Input value={role.id} onChange={e => editSettings({ ...settings.value, roles: settings.value.roles.map((r, n) => n === i ? { ...r, id: e.target.value } : r) })}/></label>
+              <label>Task<select className="ui-input" value={role.task} onChange={e => editSettings({ ...settings.value, roles: settings.value.roles.map((r, n) => n === i ? { ...r, task: e.target.value } : r) })}>
+                {tasks.map(task => <option key={task}>{task}</option>)}</select></label>
+              <label>{lang === 'it' ? 'Istruzioni' : 'Instructions'}<Textarea value={role.instructions} onChange={e => editSettings({ ...settings.value, roles: settings.value.roles.map((r, n) => n === i ? { ...r, instructions: e.target.value } : r) })}/></label>
+              <label>{lang === 'it' ? 'Modelli in ordine' : 'Model priority'}<PriorityInput label="Role models" value={(role.targets ?? []).map(x => x.integrationId).join(', ')}
+                onChange={text => editSettings({ ...settings.value, roles: settings.value.roles.map((r, n) => n === i ? { ...r, targets: text.split(',').map(x => x.trim()).filter(Boolean).map(integrationId => ({ integrationId })) } : r) })}/></label>
+              <Button variant="ghost" size="sm" onClick={() => editSettings({ ...settings.value, roles: settings.value.roles.filter((_, n) => n !== i) })}>{t.remove}</Button>
+            </div>)}
+            <Button variant="secondary" size="sm" onClick={() => editSettings({ ...settings.value, roles: [...settings.value.roles, { id: '', instructions: '', task: 'analysis' }] })}>{t.add}</Button>
+          </Card>
+          <Card className="panel"><TeamPlanner value={settings.value} italian={lang === 'it'} onChange={editSettings}/></Card>
+        </>}
         {view === 'settings' && <>
           <div className="page-heading"><div><div className="eyebrow">{t.workspace}</div><h1>{t.settings}</h1></div></div>
-          <Card className="panel"><h2>{t.connection}</h2><form className="inline-form" onSubmit={e => { e.preventDefault(); setConnected(false); sessionStorage.setItem('factory-token', token); void perform(load); }}>
+          <Card className="panel"><h2>{t.connection}</h2><form className="inline-form" onSubmit={e => {
+            e.preventDefault(); void perform(async () => {
+              const base = normalizeApiBase(serverUrl);
+              setConnected(false); sessionStorage.setItem('factory-api-base', base);
+              sessionStorage.setItem('factory-token-base', base);
+              sessionStorage.setItem('factory-token', token); await load();
+            });
+          }}>
+            <label>{lang === 'it' ? 'URL API (vuoto per stesso server)' : 'API URL (empty for same server)'}
+              <Input type="url" placeholder="https://factory.example.com" value={serverUrl} onChange={e => setServerUrl(e.target.value)}/></label>
             <label>{t.token}<Input type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} required/></label>
             <Button disabled={busy}>{t.connect}</Button></form></Card>
           <Card className="panel"><div className="section-heading"><div><h2>{t.ai}</h2><p>{t.settingsHelp}</p></div><Button disabled={busy || !connected} onClick={saveSettings}>{t.save}</Button></div>
@@ -336,7 +397,11 @@ export default function App() {
             {settings.value.roles.map((r, index) => <div className="role-fields" key={index}><Input aria-label="Role ID" value={r.id} onChange={e => editSettings({ ...settings.value, roles: settings.value.roles.map((x, k) => k === index ? { ...x, id: e.target.value } : x) })}/>
               <PriorityInput label="Role AI priority" value={(r.targets ?? []).map(t => t.integrationId).join(', ')} onChange={text => editSettings({ ...settings.value, roles: settings.value.roles.map((x, k) => k === index ? { ...x, targets: text.split(',').map(s => s.trim()).filter(Boolean).map(integrationId => ({ integrationId })) } : x) })}/>
               <select aria-label="Role task" className="ui-input" value={r.task} onChange={e => editSettings({ ...settings.value, roles: settings.value.roles.map((x, k) => k === index ? { ...x, task: e.target.value } : x) })}>{tasks.map(x => <option key={x}>{x}</option>)}</select></div>)}
+            <TeamPlanner value={settings.value} italian={lang === 'it'} onChange={editSettings}/>
           </Card>
+          <CopilotTools connected={connected} italian={lang === 'it'} onSaved={() => {
+            void perform(async () => setSettings(await request<Stored<Settings>>('/settings')));
+          }}/>
           <Card className="panel"><h2>{t.replicas}</h2><div className="inline-form"><select className="ui-input" value={replica} onChange={e => setReplica(e.target.value)}><option value="github">GitHub</option><option value="google">Google Drive</option><option value="onedrive">OneDrive</option></select>
             <Input placeholder={t.target} value={target} onChange={e => setTarget(e.target.value)}/>
             <Button variant="secondary" disabled={!connected || busy || !target} onClick={() => replicaAction('import')}>{t.import}</Button>
@@ -344,6 +409,14 @@ export default function App() {
         </>}
       </div>
     </main>
+    {copilotOpen && <CopilotPanel key={view + ':' + (selectedId ?? '') + ':' + qualityId}
+      context={{ page: view === 'projects' && selectedId ? 'project' : view,
+        projectId: view === 'projects' ? selectedId ?? null : view === 'quality' ? qualityId || null : null,
+        artifactPath: view === 'projects' && artifactPath ? artifactPath : null }}
+      connected={connected} italian={lang === 'it'} onClose={() => setCopilotOpen(false)} onProject={p => {
+        setProjects(old => old.map(x => x.value.id === p.value.id ? p : x));
+        if (selectedId === p.value.id) setSelected(p);
+      }} onSettings={() => { void perform(async () => setSettings(await request<Stored<Settings>>('/settings'))); }}/>}
     {modal && <Modal title={modal === 'project' ? t.newProject : t.newSuite} onClose={() => setModal(null)}>
       <form onSubmit={create}><label>{t.name}<Input autoFocus required maxLength={120} value={name} onChange={e => setName(e.target.value)}/></label>
         {modal === 'project' && <><label>{t.brief}<Textarea required maxLength={12000} value={brief} onChange={e => setBrief(e.target.value)}/></label>

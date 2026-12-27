@@ -3,21 +3,26 @@ using Factory.Domains;
 namespace Factory.Business;
 
 public sealed record AutopilotSession(Guid ProjectId, string Status, int Repairs, int MaxRepairs,
-    Guid? Lease, DateTimeOffset? LeaseUntil, string? Message);
+    Guid? Lease, DateTimeOffset? LeaseUntil, string? Message, DateTimeOffset? StartedAt = null,
+    int MaxAiCalls = 100, bool AutoApproveDesign = true, bool AutoApproveScaffold = true);
+public sealed record AutopilotPlanStep(string Task, string[] Roles, int Rounds, int Calls);
 
 public sealed class Autopilot(IDocumentStore store, FactoryService factory, VerificationQueue queue)
 {
     public Task<Stored<AutopilotSession>?> Get(Guid id, CancellationToken ct) =>
         store.Get<AutopilotSession>("autopilot", id.ToString(), ct);
 
-    public async Task<AutopilotSession> Start(Guid id, int maxRepairs, CancellationToken ct)
+    public async Task<AutopilotSession> Start(Guid id, int maxRepairs, CancellationToken ct, int maxAiCalls = 100,
+        bool autoApproveDesign = true, bool autoApproveScaffold = true)
     {
         if (maxRepairs is < 0 or > 5) throw new DomainException("Choose between zero and five repairs.");
+        if (maxAiCalls is < 1 or > 1000) throw new DomainException("Choose between one and 1000 AI calls.");
         var project = await factory.Project(id, ct);
         if (project.Value.Stage == ProjectStage.Reviewed) throw new DomainException("This project is already reviewed.");
         var current = await Get(id, ct);
-        if (current?.Value.Status == "running") throw new DomainException("Autopilot is already running.");
-        var session = new AutopilotSession(id, "running", 0, maxRepairs, null, null, null);
+        if (current?.Value.Status is "running" or "waiting") throw new DomainException("Autopilot is already active.");
+        var session = new AutopilotSession(id, "running", 0, maxRepairs, null, null, null,
+            DateTimeOffset.UtcNow, maxAiCalls, autoApproveDesign, autoApproveScaffold);
         await store.Save("autopilot", id.ToString(), session, current?.Revision ?? 0, ct);
         return session;
     }
@@ -28,6 +33,44 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
         var stopped = current.Value with { Status = "stopped", Message = "Stopped by the user.", Lease = null, LeaseUntil = null };
         await store.Save("autopilot", id.ToString(), stopped, current.Revision, ct);
         return stopped;
+    }
+
+    public async Task<AutopilotSession> Resume(Guid id, CancellationToken ct)
+    {
+        var current = await Get(id, ct) ?? throw new KeyNotFoundException();
+        if (current.Value.Status is not ("failed" or "stopped" or "waiting"))
+            throw new DomainException("Only a stopped or failed autopilot can resume.");
+        if ((await factory.Project(id, ct)).Value.Stage == ProjectStage.Reviewed)
+            throw new DomainException("This project is already reviewed.");
+        var resumed = current.Value with { Status = "running", Message = null, Lease = null, LeaseUntil = null };
+        await store.Save("autopilot", id.ToString(), resumed, current.Revision, ct);
+        return resumed;
+    }
+
+    public async Task<AutopilotPlanStep[]> Plan(Guid id, CancellationToken ct)
+    {
+        await factory.Project(id, ct);
+        var settings = (await factory.Settings(ct)).Value;
+        return new[] { "brainstorm", "analysis", "test-design", "implementation", "review" }.Select(task =>
+        {
+            var (roles, rounds) = SquadExecution.Plan(settings, task);
+            return new AutopilotPlanStep(task, roles.Select(r => r.Id).ToArray(), rounds, Math.Max(1, roles.Length) * rounds);
+        }).ToArray();
+    }
+
+    private async Task EnsureBudget(AutopilotSession session, CancellationToken ct, params string[] tasks)
+    {
+        if (session.StartedAt is null || tasks.Length == 0) return;
+        var settings = (await factory.Settings(ct)).Value;
+        var completed = (await store.List<AiCheckpoint>("ai-checkpoint", ct))
+            .Count(x => x.Value.ProjectId == session.ProjectId && x.Value.CompletedAt >= session.StartedAt);
+        var required = tasks.Sum(task =>
+        {
+            var (roles, rounds) = SquadExecution.Plan(settings, task);
+            return Math.Max(1, roles.Length) * rounds;
+        });
+        if (completed + required > session.MaxAiCalls)
+            throw new DomainException("The AI call budget was reached. Start a new session with a larger budget.");
     }
 
     public async Task Tick(CancellationToken ct)
@@ -52,12 +95,24 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
                     case ProjectStage.ScriptApproved:
                     case ProjectStage.RedVerified:
                     case ProjectStage.GreenVerified:
+                        await EnsureBudget(session, ct, p.Stage switch
+                        {
+                            ProjectStage.Draft => ["brainstorm", "analysis"],
+                            ProjectStage.ScriptApproved => ["test-design"],
+                            ProjectStage.RedVerified => ["implementation"],
+                            ProjectStage.GreenVerified => ["review"],
+                            _ => []
+                        });
                         await factory.Advance(p.Id, project.Revision, ct);
                         break;
                     case ProjectStage.DesignReady:
+                        if (!session.AutoApproveDesign)
+                        { next = next with { Status = "waiting", Message = "Approve the design, then resume." }; break; }
                         await factory.Change(p.Id, project.Revision, x => x.ApproveDesign(), ct);
                         break;
                     case ProjectStage.ScriptReady:
+                        if (!session.AutoApproveScaffold)
+                        { next = next with { Status = "waiting", Message = "Approve the scaffold, then resume." }; break; }
                         await factory.Change(p.Id, project.Revision, x => x.ApproveScript(), ct);
                         break;
                     case ProjectStage.TestsReady:
@@ -70,6 +125,7 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
                         {
                             if (session.Repairs >= session.MaxRepairs)
                                 throw new DomainException("The automatic repair limit was reached.");
+                            await EnsureBudget(session, ct, p.Stage == ProjectStage.TestsReady ? "test-design" : "implementation");
                             await factory.Repair(p.Id, project.Revision, ct);
                             next = next with { Repairs = session.Repairs + 1 };
                         }

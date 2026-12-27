@@ -13,12 +13,15 @@ export type Settings = {
   integrations: { id: string; baseUrl: string; model: string; secretId: string; provider?: string; apiVersion?: string | null }[];
   routes: Record<string, { integrationId: string }[]>;
   roles: { id: string; instructions: string; task: string; targets?: { integrationId: string }[] }[];
+  squads?: { id: string; task: string; roleIds: string[]; rounds: number }[] | null;
 };
-export type Autopilot = { projectId: string; status: string; repairs: number; maxRepairs: number; message: string | null };
+export type Autopilot = { projectId: string; status: string; repairs: number; maxRepairs: number; message: string | null;
+  maxAiCalls: number; autoApproveDesign: boolean; autoApproveScaffold: boolean };
+export type PlanStep = { task: string; roles: string[]; rounds: number; calls: number };
 export type Job = { id: string; projectRevision: number; phase: string; status: string; summary: string | null };
-export const tasks = ['brainstorm', 'analysis', 'test-design', 'implementation', 'review'];
+export const tasks = ['brainstorm', 'analysis', 'test-design', 'implementation', 'review', 'copilot'];
 export const defaultSettings: Settings = {
-  language: 'en', integrations: [], routes: Object.fromEntries(tasks.map(t => [t, []])),
+  language: 'en', integrations: [], routes: Object.fromEntries(tasks.map(t => [t, []])), squads: [],
   roles: [
     { id: 'brainstormer', instructions: 'Propose diverse feature ideas and identify assumptions.', task: 'brainstorm' },
     { id: 'functional-analyst', instructions: 'Refine features into testable requirements.', task: 'analysis' },
@@ -27,9 +30,28 @@ export const defaultSettings: Settings = {
     { id: 'reviewer', instructions: 'Review behavior and test coverage.', task: 'review' }
   ]
 };
+export function normalizeApiBase(value: string): string {
+  if (!value.trim()) return '';
+  const url = new URL(value.trim());
+  if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) ||
+      url.username || url.password || url.search || url.hash) throw new Error('Use an HTTPS API URL or a loopback HTTP URL.');
+  return url.href.replace(/\/$/, '');
+}
+export function apiBase(): string {
+  const base = normalizeApiBase(sessionStorage.getItem('factory-api-base') ?? import.meta.env.VITE_FACTORY_API_URL ?? '');
+  if (!base && import.meta.env.VITE_FACTORY_REQUIRE_API_URL === 'true') throw new Error('Configure the HTTPS API URL first.');
+  return base;
+}
+function authorization(): string {
+  const base = apiBase();
+  const tokenBase = sessionStorage.getItem('factory-token-base');
+  // Existing local sessions predate URL binding. Never reuse them for a remote API.
+  return tokenBase === base || (tokenBase === null && base === '')
+    ? sessionStorage.getItem('factory-token') ?? '' : '';
+}
 export async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  const token = sessionStorage.getItem('factory-token') ?? '';
-  const response = await fetch('/api' + path, {
+  const token = authorization();
+  const response = await fetch(apiBase() + '/api' + path, {
     method, headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {})
   });
@@ -40,8 +62,8 @@ export async function request<T>(path: string, method = 'GET', body?: unknown): 
   return response.status === 204 ? undefined as T : await response.json() as T;
 }
 export async function download(id: string) {
-  const response = await fetch('/api/projects/' + id + '/archive', {
-    headers: { Authorization: 'Bearer ' + (sessionStorage.getItem('factory-token') ?? '') }
+  const response = await fetch(apiBase() + '/api/projects/' + id + '/archive', {
+    headers: { Authorization: 'Bearer ' + authorization() }
   });
   if (!response.ok) throw new Error('Archive download failed.');
   const url = URL.createObjectURL(await response.blob());

@@ -18,6 +18,16 @@ Open a project and run autopilot. Review the features, acceptance criteria and t
 
 Queue verification at the red and green stages. Refresh the project to see the worker's result. A failed verification can be repaired and rerun. Download the archive to inspect generated files and evidence.
 
+## Copilot and teams
+
+Open Copilot from the header to ask about the current page or selected project. Inspect proposed changes and apply, reject or undo them. In AI teams, configure roles, model priorities and task squads. The project workflow shows the squad plan and completed AI checkpoints.
+
+Autopilot can pause for design and scaffold approval. Set the AI call and repair limits before starting it.
+
+![AI teams](../images/teams-en.png)
+
+![Copilot panel](../images/copilot-en.png)
+
 ## Operating notes
 
-The verification worker must be running. Native platform execution is currently unavailable. Keep access tokens private and use HTTPS for remote access.
+The verification worker must be running. Native verification requires a separately provisioned native worker. Keep access tokens private and use HTTPS for remote access.

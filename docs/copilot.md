@@ -1,0 +1,26 @@
+# Copilot and AI teams
+
+Copilot opens from the workspace header. Its context follows the current page and, when selected, the project and artifact. Conversations are stored by page and project. A new conversation starts with the current context.
+
+## Tools
+
+Copilot has an allowlisted tool catalog. The model receives the tools relevant to the page first and can request other enabled tools when their scope permits. Settings lists every tool and lets the administrator disable it. Tool preferences are included in settings replicas.
+
+| Context | Available operations |
+| --- | --- |
+| Projects and suites | List projects and suites |
+| Project | Read summary, feature flows, an artifact or autopilot status; propose design, approval or files |
+| Quality | Read verification results for the selected project |
+| Settings and AI teams | Read the role and squad plan; propose changes to roles and squads |
+
+Project and team changes become proposals. Inspect the preview and explicitly apply or reject it. Applied proposals can be undone while their target revision remains unchanged. Concurrent edits invalidate a proposal. File changes are restricted to the paths and stages permitted by the domain. Copilot cannot execute commands or generated code.
+
+Each turn is limited to six tool rounds. Configure the `copilot` route in AI routing. If it is empty, the analysis route is used. A Copilot squad runs its configured roles and rounds for each tool round, so this can require multiple model calls. Interactive conversations are excluded from project checkpoints. Individual role targets and the provider fallback rules also apply to workflow tasks. Copilot can send project context and selected file content to the configured provider.
+
+## Squads and autopilot
+
+AI teams lets you define roles, assign ordered model targets and group roles by task into squads. A squad runs its roles in order for the configured number of rounds. Without a squad, matching roles run once in their configured order. Completed role responses are checkpointed and reused for identical inputs after an interruption.
+
+The project workspace shows the execution plan and completed checkpoints. Autopilot can pause for design and scaffold approval, cap AI calls and limit repair attempts. Verification still requires the separate worker. A stopped or failed session can resume with its existing limits. The call budget counts completed checkpoints for the project since the session started; provider attempts and failed calls are not billed or counted by this limit.
+
+The UI and workflows are adapted for software generation. They do not import the GhostWriterFramework application or reproduce its UI pixel for pixel.

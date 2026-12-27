@@ -27,6 +27,12 @@ For unattended operation, select **Start full autopilot** and set the repair lim
 
 AI output requires review. A passing test run covers only the tests that actually ran. Native profiles include starter projects and test adapters. Their execution requires provisioned VM templates and platform SDKs. Native toolchains must be validated on the configured host before use.
 
+## Copilot and deployment
+
+The workspace includes a contextual Copilot, configurable AI squads and an Autopilot with approval gates, call limits and checkpoints. See [Copilot and AI teams](docs/copilot.md). Proposals require explicit approval.
+
+The [GitHub Pages workflow](docs/pages.md) builds the static frontend on every push to main. Enable Pages and the deployment variable to publish. The API and workers run separately.
+
 ## Development
 
 Install .NET SDK 11.0.101, Node.js 24 and Python 3.
