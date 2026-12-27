@@ -64,6 +64,8 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
                     case ProjectStage.CodeReady:
                         var jobs = (await queue.ForProject(p.Id, ct)).Where(j => j.ProjectRevision == project.Revision).ToArray();
                         if (jobs.Any(j => j.Status is "pending" or "running")) break;
+                        if (jobs.Any(j => j.Status == "error"))
+                            throw new DomainException("Verification infrastructure failed. Check the worker and retry verification.");
                         if (jobs.Any(j => j.Status == "failed"))
                         {
                             if (session.Repairs >= session.MaxRepairs)

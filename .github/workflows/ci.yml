@@ -17,6 +17,7 @@ jobs:
       - run: dotnet build Rystem.SoftwareFactory.slnx
       - run: dotnet test Rystem.SoftwareFactory.slnx --no-build --logger "trx;LogFileName=backend.trx"
       - run: python3 tests/integration/smoke.py
+      - run: python3 -m unittest discover -s tests/native -v
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -42,3 +43,28 @@ jobs:
           name: playwright-results
           path: tests/frontend/test-results
           if-no-files-found: ignore
+  infrastructure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/init-env.py
+      - run: docker compose config --quiet
+      - run: docker compose up --build --wait --wait-timeout 240
+      - run: python3 tests/integration/deployment-smoke.py http://127.0.0.1:5173
+      - run: docker build -f docker/runner.Dockerfile -t software-factory-runner:local .
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: factory
+      - run: kind load docker-image --name factory software-factory-api:local software-factory-web:local
+      - run: |
+          python3 scripts/kubernetes-secrets.py
+          kubectl apply -k infra/kubernetes
+          kubectl rollout status statefulset/postgres --timeout=300s
+          kubectl rollout status deployment/factory-api --timeout=300s
+          kubectl rollout status deployment/factory-web --timeout=300s
+          kubectl port-forward service/web 15173:80 > /tmp/factory-port-forward.log 2>&1 &
+          forward=$!
+          trap 'kill "$forward" 2>/dev/null || true' EXIT
+          python3 tests/integration/deployment-smoke.py http://127.0.0.1:15173
+      - if: always()
+        run: docker compose down -v

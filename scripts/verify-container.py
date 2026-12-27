@@ -56,9 +56,11 @@ try:
     shutil.copytree("/opt/nuget", "/tmp/nuget")
     shutil.copytree("/opt/npm-cache", "/tmp/npm-cache")
     extract()
-    platforms = json.loads((ROOT / "platforms.json").read_text())
-    if not platforms or any(p not in ("dotnet", "react") for p in platforms):
-        raise ValueError("This runner currently verifies .NET and React only.")
+    requested = json.loads((ROOT / "platforms.json").read_text())
+    selected = os.environ.get("FACTORY_VERIFY_PLATFORMS", ",".join(requested)).split(",")
+    if not selected or any(p not in ("dotnet", "react") or p not in requested for p in selected):
+        raise ValueError("This container verifies selected .NET and React platforms only.")
+    platforms = selected
     if "dotnet" in platforms:
         project = "tests/backend/Factory.Project.Tests.csproj"
         require(["dotnet", "restore", project, "--source", "/tmp/nuget"])
@@ -114,6 +116,6 @@ try:
                     yield spec.get("title", "Unnamed") + ": " + ("passed" if spec.get("ok") else "failed")
                 yield from titles(suite.get("suites", []))
         summary.extend(list(titles(report.get("suites", [])))[:250])
-    print(json.dumps({"passed": not failed, "expectedFailure": failed, "summary": "\n".join(summary)[:25000]}))
+    print(json.dumps({"passed": not failed, "expectedFailure": failed, "infrastructureError": False, "summary": "\n".join(summary)[:25000]}))
 except Exception as exc:
-    print(json.dumps({"passed": False, "expectedFailure": False, "summary": ("Verification infrastructure error: " + str(exc))[:25000]}))
+    print(json.dumps({"passed": False, "expectedFailure": False, "infrastructureError": True, "summary": ("Verification infrastructure error: " + str(exc))[:25000]}))

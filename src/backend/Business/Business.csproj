@@ -10,5 +10,6 @@
     <EmbeddedResource Include="../../../guides/requirements.txt" LogicalName="GuideTemplate/requirements.txt" />
     <EmbeddedResource Include="../../../.specify/**/*" LogicalName="SpecKit/.specify/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../../.agents/skills/**/*" LogicalName="SpecKit/.agents/skills/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../../templates/native/**/*" LogicalName="NativeTemplate/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

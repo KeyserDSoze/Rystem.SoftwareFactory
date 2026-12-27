@@ -14,4 +14,4 @@ Design and scaffold approvals are explicit in guided mode. Full autopilot is an 
 
 ## Trust boundaries
 
-AI responses are untrusted data. Paths are validated before storage and export. The API never runs generated commands. The worker runs generated code inside a network-isolated container with read-only root, resource limits and no Docker socket. Containers share the host kernel, so use a dedicated worker host for untrusted workloads. The worker token can submit evidence and must be protected.
+AI responses are untrusted data. Paths are validated before storage and export. The API never runs generated commands. The Linux worker runs generated code inside a network-isolated container with read-only root, resource limits and no Docker socket. Native verification uses disposable host-only Tart VMs with pinned SSH host keys. The queue checks worker capabilities before leasing a job. Containers share the host kernel, so use a dedicated worker host for untrusted workloads. The worker token can submit evidence and must be protected.

@@ -1,29 +1,16 @@
 # Platform support
 
-| Platform | Intended stack | Test tools | Current verification |
-| --- | --- | --- | --- |
-| Backend | .NET 11, ASP.NET Core, DDD | xUnit | Isolated Linux worker |
-| Web | React, TypeScript, shadcn/ui | Playwright | Isolated Linux worker |
-| iOS | Swift, SwiftUI | XCTest, XCUITest | Dedicated macOS runner planned |
-| Android | Kotlin, Jetpack Compose | JUnit, Android instrumented tests | Emulator runner planned |
-| Gaming | Unreal Engine 5.9 | Automation Framework, Gauntlet | Unreal host planned |
-| 2D and 3D | Blender | Python unittest, background Blender | Blender runner planned |
+| Platform | Scaffold | Verification |
+| --- | --- | --- |
+| Backend | .NET 11, DDD layers | xUnit in an isolated Docker container |
+| Web | React, TypeScript, Tailwind and shadcn-style components | Playwright in an isolated Docker container |
+| iOS | SwiftUI and XcodeGen | XCTest and XCUITest on an iOS simulator in a disposable macOS VM |
+| Android | Kotlin, Jetpack Compose and Gradle | JUnit and instrumented Compose tests on an emulator in a disposable VM |
+| Gaming | Unreal Engine 5.9 C++ project | Automation Framework, with JSON reports in a disposable VM |
+| 2D and 3D | Blender Python scene module | Python unittest inside background Blender in a disposable VM |
 
-Native profiles currently generate planning directories and documentation. They require platform-specific project templates and execution adapters before automated verification. Unreal requires an appropriate Epic license and installation. iOS requires Apple tooling and signing for device deployment.
+The generated starters provide minimal application code and smoke tests. AI-generated tests should reference the approved flow IDs and compile against the scaffold before the red stage. For missing types, use runtime checks or add interfaces to the scaffold. A build failure does not count as a failing assertion.
 
-The .NET and web runner uses preloaded packages. Tests must compile against the scaffold before the red stage. A compilation failure is an infrastructure error, and does not count as a failing assertion. For new .NET types, tests can initially check for the expected type through reflection. Review generated tests for meaningful behavior.
+The Linux worker verifies .NET and React only. For native projects, use the [native worker](native-worker.md). A worker claims a job only when it supports every selected platform. Mixed projects run managed checks in Docker and native checks in separate disposable VMs. The Unreal profile uses `-NullRHI` and covers headless automation; rendering and device-specific tests need a separate GPU or physical-device environment.
 
-## Native verification on a trusted host
-
-The repository includes `scripts/verify-native.py` for explicitly running the platform's installed tools. It runs project code on the selected host, so use a disposable, isolated machine for generated projects. It is not connected to the automatic Linux verification queue.
-
-Examples from a trusted checkout
-
-```bash
-python3 scripts/verify-native.py ios ./ios-project --xcode-project App.xcodeproj --scheme App --destination 'platform=iOS Simulator,name=iPhone 16'
-python3 scripts/verify-native.py android ./android-project
-python3 scripts/verify-native.py unreal ./game --uproject Game.uproject --unreal-editor UnrealEditor-Cmd
-python3 scripts/verify-native.py blender ./scene-project
-```
-
-For Blender, provide a `tests/blender/run_tests.py` script that runs Python unittest and exits nonzero on failure. Unreal tests should use Automation Framework and export a report. iOS UI flows use XCUITest, and Android device flows use instrumented tests.
+Generated projects include screenshot capture through Playwright for web guides. Run `./scripts/guides.sh en` or `./scripts/guides.sh it` after installing project dependencies, Playwright Chromium and the Python requirements in guides/. Add flow-specific `*.guide.ts` tests and matching image references in guides/raw/. The guide command captures screenshots before rendering PDFs.

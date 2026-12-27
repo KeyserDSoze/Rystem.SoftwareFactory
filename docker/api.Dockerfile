@@ -4,6 +4,7 @@ COPY global.json Directory.Build.props ./
 COPY src/backend/ src/backend/
 COPY .specify/ .specify/
 COPY .agents/ .agents/
+COPY templates/native/ templates/native/
 COPY guides/build_guides.py guides/requirements.txt guides/
 COPY quality/run.py quality/
 COPY vapt/run.py vapt/

@@ -64,7 +64,8 @@ public static class Scaffold
         foreach (var lang in new[] { "en", "it" })
         {
             var heading = lang == "it" ? "Guida al software" : "Software guide";
-            Add($"guides/raw/overview.{lang}.md", $"# {heading} — {project.Name}\n\n{project.Brief}\n\n" +
+            var screenshot = project.Platforms.Contains("react") ? "\n\n![Application home](../images/home.png)" : "";
+            Add($"guides/raw/overview.{lang}.md", $"# {heading} — {project.Name}\n\n{project.Brief}{screenshot}\n\n" +
                 string.Join("\n\n", Flatten(project.Features).Select(f => $"## {f.Name}\n\n{f.Description}")) + "\n");
         }
         Add("guides/languages.json", JsonSerializer.Serialize(new { defaultLanguage = language, available = new[] { "en", "it" } }));
@@ -148,7 +149,7 @@ public static class Scaffold
             Add("src/frontend/index.html", "<!doctype html><html><head><meta charset=\"utf-8\" /><title>Software</title></head><body><div id=\"root\"></div><script type=\"module\" src=\"/src/main.tsx\"></script></body></html>");
             Add("src/frontend/src/main.tsx", "import React from 'react';\nimport './styles.css';\nimport { createRoot } from 'react-dom/client';\ncreateRoot(document.getElementById('root')!).render(<h1>Not implemented</h1>);\n");
             Add("tests/frontend/package.json", """
-                {"name":"generated-e2e","private":true,"type":"module","devDependencies":{"@playwright/test":"1.66.1"}}
+                {"name":"generated-e2e","private":true,"type":"module","scripts":{"test":"playwright test","guides":"playwright test --config playwright.guides.config.ts"},"devDependencies":{"@playwright/test":"1.66.1"}}
                 """);
             var backendServer = project.Platforms.Contains("dotnet") ? """
                 { command: 'dotnet build ../../src/backend/Applications/Applications.csproj --no-restore -m:1 -nr:false && dotnet run --no-build --no-restore --no-launch-profile --project ../../src/backend/Applications/Applications.csproj --urls http://127.0.0.1:5080',
@@ -166,6 +167,22 @@ public static class Scaffold
                   ]
                 });
                 """.Replace("__BACKEND__", backendServer));
+            Add("tests/frontend/playwright.guides.config.ts", """
+                import { defineConfig } from '@playwright/test';
+                import config from './playwright.config';
+                export default defineConfig({ ...config, testMatch: '**/*.guide.ts' });
+                """);
+            Add("tests/frontend/home.guide.ts", """
+                import { test } from '@playwright/test';
+                import { mkdirSync } from 'node:fs';
+                import { resolve } from 'node:path';
+                test('capture application home', async ({ page }) => {
+                  await page.goto('/');
+                  const folder = resolve(process.cwd(), '../../guides/images');
+                  mkdirSync(folder, { recursive: true });
+                  await page.screenshot({ path: resolve(folder, 'home.png'), fullPage: true });
+                });
+                """);
             if (project.Platforms.Contains("dotnet"))
                 Add("docker/nginx.conf", "server { listen 80; root /usr/share/nginx/html; location /api/ { proxy_pass http://api:8080; } location / { try_files $uri $uri/ /index.html; } }\n");
             Add("docker/web.Dockerfile", """
@@ -266,11 +283,24 @@ public static class Scaffold
             #!/usr/bin/env bash
             set -euo pipefail
             cd "$(dirname "$0")/.."
+            if [[ -f tests/frontend/playwright.guides.config.ts ]]; then
+              npm --prefix tests/frontend run guides
+            fi
             python3 guides/build_guides.py --language "${1:-en}"
             """);
         Add("scripts/README.md", "# Operations\n\nCopy .env.example to .env and run scripts/start.sh. Build and publish images, update the Kubernetes image references, then run scripts/deploy-kubernetes.sh with KUBE_CONTEXT set.\n");
         foreach (var platform in project.Platforms.Where(p => p is "ios" or "android" or "unreal" or "blender"))
-            Add($"src/{platform}/README.md", $"# {platform}\n\nUse the platform conventions documented in docs/.\n");
+        {
+            var prefix = $"NativeTemplate/{platform}/";
+            foreach (var resource in assembly.GetManifestResourceNames())
+            {
+                var name = resource.Replace('\\', '/');
+                if (!name.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                using var stream = assembly.GetManifestResourceStream(resource)!;
+                using var reader = new StreamReader(stream);
+                Add(name[prefix.Length..], reader.ReadToEnd());
+            }
+        }
         Add("docs/platform-tests.md", "# Platform tests\n\n.NET uses xUnit. Web uses Playwright. iOS uses XCTest and XCUITest. Android uses JUnit and instrumented Compose UI tests. Unreal uses Automation Framework and Gauntlet. Blender uses Python unittest in background mode.\n");
         Add("platforms.json", JsonSerializer.Serialize(project.Platforms));
         return [.. files];

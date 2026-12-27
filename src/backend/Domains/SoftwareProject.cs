@@ -114,7 +114,7 @@ public sealed record SoftwareProject(
     public SoftwareProject SetTests(Artifact[] artifacts)
     {
         Require(ProjectStage.ScriptApproved);
-        return AddArtifacts(artifacts, "tests/", ProjectStage.TestsReady);
+        return Replace(artifacts, "tests/", ProjectStage.TestsReady);
     }
 
     public SoftwareProject RecordRed(bool failedAsExpected, string summary)

@@ -25,8 +25,12 @@ public sealed class VerificationQueue(IDocumentStore store, FactoryService facto
     public async Task<VerificationJob[]> ForProject(Guid id, CancellationToken ct) =>
         (await store.List<VerificationJob>("job", ct)).Select(j => j.Value).Where(j => j.ProjectId == id).ToArray();
 
-    public async Task<VerificationJob?> Claim(CancellationToken ct)
+    public async Task<VerificationJob?> Claim(CancellationToken ct, string[]? capabilities = null)
     {
+        capabilities ??= ["dotnet", "react"];
+        string[] supported = ["dotnet", "react", "ios", "android", "unreal", "blender"];
+        if (capabilities.Length == 0 || capabilities.Any(p => !supported.Contains(p)))
+            throw new DomainException("Choose supported worker capabilities.");
         var now = DateTimeOffset.UtcNow;
         foreach (var item in await store.List<VerificationJob>("job", ct))
         {
@@ -39,7 +43,8 @@ public sealed class VerificationQueue(IDocumentStore store, FactoryService facto
                 catch (ConcurrencyException) { }
                 continue;
             }
-            var claimed = job with { Status = "running", Lease = Guid.NewGuid(), LeaseUntil = now.AddMinutes(30) };
+            if (project.Value.Platforms.Any(p => !capabilities.Contains(p))) continue;
+            var claimed = job with { Status = "running", Lease = Guid.NewGuid(), LeaseUntil = now.AddHours(5) };
             try
             {
                 await store.Save("job", job.Id.ToString(), claimed, item.Revision, ct);
@@ -66,18 +71,20 @@ public sealed class VerificationQueue(IDocumentStore store, FactoryService facto
         return FactoryService.Archive(project.Value);
     }
 
-    public async Task Complete(Guid id, Guid lease, bool expectedFailure, bool passed, string summary, CancellationToken ct)
+    public async Task Complete(Guid id, Guid lease, bool expectedFailure, bool passed, string summary, CancellationToken ct,
+        bool infrastructureError = false)
     {
         var item = await Leased(id, lease, ct);
         var job = item.Value;
         if (string.IsNullOrWhiteSpace(summary) || summary.Length > 30000) throw new DomainException("A bounded test summary is required.");
-        var successful = job.Phase == "red" ? expectedFailure && !passed : passed;
+        var successful = !infrastructureError && (job.Phase == "red" ? expectedFailure && !passed : passed);
         if (successful)
             await factory.Change(job.ProjectId, job.ProjectRevision,
                 p => job.Phase == "red" ? p.RecordRed(true, summary) : p.RecordGreen(true, summary), ct);
         await store.Save("job", id.ToString(), job with
         {
-            Status = successful ? "succeeded" : "failed", Summary = summary, Lease = null, LeaseUntil = null
+            Status = infrastructureError ? "error" : successful ? "succeeded" : "failed",
+            Summary = summary, Lease = null, LeaseUntil = null
         }, item.Revision, ct);
     }
 }

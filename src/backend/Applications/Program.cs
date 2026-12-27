@@ -144,16 +144,16 @@ api.MapPost("/settings/{provider}/import", (string provider, ReplicaImport r, Fa
     s.ImportSettings(provider, r.Target, r.Revision, ct));
 
 var runner = api.MapGroup("/runner/jobs");
-runner.MapPost("/claim", async (VerificationQueue q, CancellationToken ct) =>
+runner.MapPost("/claim", async (ClaimRequest r, VerificationQueue q, CancellationToken ct) =>
 {
-    var job = await q.Claim(ct);
+    var job = await q.Claim(ct, r.Capabilities);
     return job is null ? Results.NoContent() : Results.Ok(job);
 });
 runner.MapGet("/{id:guid}/archive", async (Guid id, Guid lease, VerificationQueue q, CancellationToken ct) =>
     Results.File(await q.Archive(id, lease, ct), "application/zip"));
 runner.MapPost("/{id:guid}/complete", async (Guid id, CompletionRequest r, VerificationQueue q, CancellationToken ct) =>
 {
-    await q.Complete(id, r.Lease, r.ExpectedFailure, r.Passed, r.Summary, ct);
+    await q.Complete(id, r.Lease, r.ExpectedFailure, r.Passed, r.Summary, ct, r.InfrastructureError);
     return Results.NoContent();
 });
 app.Run();
@@ -165,6 +165,7 @@ public sealed record DesignRequest(long Revision, Feature[] Features);
 public sealed record SettingsRequest(long Revision, FactorySettings Value);
 public sealed record ReplicaRequest(string Target);
 public sealed record ReplicaImport(string Target, long Revision);
-public sealed record CompletionRequest(Guid Lease, bool ExpectedFailure, bool Passed, string Summary);
+public sealed record ClaimRequest(string[]? Capabilities);
+public sealed record CompletionRequest(Guid Lease, bool ExpectedFailure, bool Passed, string Summary, bool InfrastructureError = false);
 
 public sealed record AutopilotStart(int MaxRepairs);

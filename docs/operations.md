@@ -10,7 +10,7 @@ GitHub replicas use an existing owner/repository target and a fixed software-fac
 
 ## Verification worker
 
-Use a dedicated Linux host with Docker and Python 3. Set FACTORY_URL and FACTORY_RUNNER_TOKEN, then run `./scripts/start-runner.sh`. The image build downloads toolchains and dependencies. Runtime containers have no network. The preloaded dependency list is in docker/runner-cache. Extend and rebuild the image before testing projects with additional packages. The worker rejects unsupported platforms.
+Use a dedicated Linux host with Docker and Python 3. Set FACTORY_URL and FACTORY_RUNNER_TOKEN, then run `./scripts/start-runner.sh`. The image build downloads toolchains and dependencies. Runtime containers have no network. The preloaded dependency list is in docker/runner-cache. Extend and rebuild the image before testing projects with additional packages. The worker claims only jobs matching its capabilities. For native and mixed projects, follow [native worker setup](native-worker.md). Infrastructure errors stop autopilot until the worker is repaired.
 
 ## Optional platform services
 

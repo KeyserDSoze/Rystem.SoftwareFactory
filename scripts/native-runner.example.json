@@ -1,0 +1,41 @@
+{
+  "managed": true,
+  "profiles": {
+    "ios": {
+      "template": "factory-ios",
+      "user": "factory",
+      "hostKeyAlias": "factory-ios-template",
+      "identityFile": "~/.ssh/factory_vm",
+      "knownHostsFile": "~/.ssh/factory_vm_known_hosts",
+      "tools": { "destination": "platform=iOS Simulator,name=iPhone 16" }
+    },
+    "android": {
+      "template": "factory-android",
+      "user": "factory",
+      "hostKeyAlias": "factory-android-template",
+      "identityFile": "~/.ssh/factory_vm",
+      "knownHostsFile": "~/.ssh/factory_vm_known_hosts",
+      "tools": { "gradle": "gradle", "emulator": "emulator", "adb": "adb", "avd": "FactoryPixel" }
+    },
+    "unreal": {
+      "template": "factory-unreal",
+      "user": "factory",
+      "hostKeyAlias": "factory-unreal-template",
+      "identityFile": "~/.ssh/factory_vm",
+      "knownHostsFile": "~/.ssh/factory_vm_known_hosts",
+      "tools": {
+        "build": "/opt/unreal/Engine/Build/BatchFiles/Mac/Build.sh",
+        "editor": "/opt/unreal/Engine/Binaries/Mac/UnrealEditor-Cmd",
+        "target": "Mac"
+      }
+    },
+    "blender": {
+      "template": "factory-blender",
+      "user": "factory",
+      "hostKeyAlias": "factory-blender-template",
+      "identityFile": "~/.ssh/factory_vm",
+      "knownHostsFile": "~/.ssh/factory_vm_known_hosts",
+      "tools": { "blender": "/Applications/Blender.app/Contents/MacOS/Blender" }
+    }
+  }
+}

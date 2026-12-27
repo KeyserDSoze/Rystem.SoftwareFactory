@@ -1,0 +1,5 @@
+- [x] Add capability-aware queue and infrastructure error handling.
+- [x] Add native project templates and test adapters.
+- [x] Add disposable VM orchestration and setup documentation.
+- [x] Test queue, templates, archive validation and VM lifecycle handling.
+- [ ] Validate iOS, Android and Unreal on provisioned native hosts.

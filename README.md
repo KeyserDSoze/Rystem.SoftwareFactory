@@ -12,7 +12,7 @@ Install Docker with Compose and Python 3. Then run
 
 Open http://127.0.0.1:5173 or the port configured in .env. The script creates .env with random local credentials on first use. Enter FACTORY_ADMIN_TOKEN in Settings → Connection. Configure an AI integration and route each task to an integration ID. The default OpenAI-compatible endpoint is https://api.openai.com/v1. Set FACTORY_OPENAI_KEY in .env and recreate the API after changing server credentials.
 
-To verify generated projects, install Docker on a trusted worker host. Set FACTORY_URL to the API's HTTPS address or its loopback address, and FACTORY_RUNNER_TOKEN to the distinct token from .env. Run `./scripts/start-runner.sh`. The worker builds its image and polls the verification queue. Only the worker invokes Docker for generated code. The current isolated worker supports .NET and React projects.
+To verify generated projects, install Docker on a trusted worker host. Set FACTORY_URL to the API's HTTPS address or its loopback address, and FACTORY_RUNNER_TOKEN to the distinct token from .env. Run `./scripts/start-runner.sh`. The worker builds its image and polls the verification queue. Only the worker invokes Docker for generated code. The Linux worker supports .NET and React. For iOS, Android, Unreal and Blender, configure the [native worker](docs/native-worker.md) on a dedicated Apple Silicon host.
 
 ## Workflow
 
@@ -25,7 +25,7 @@ To verify generated projects, install Docker on a trusted worker host. Set FACTO
 
 For unattended operation, select **Start full autopilot** and set the repair limit. This mode approves the design and scaffold automatically, queues verification, and retries failed steps up to the limit. The verification worker must be running. Stop takes effect after the current step.
 
-AI output requires review. A passing test run covers only the tests that actually ran. Native iOS, Android, Unreal and Blender profiles are available for planning and scaffolding. Their execution adapters remain to be implemented.
+AI output requires review. A passing test run covers only the tests that actually ran. Native profiles include starter projects and test adapters. Their execution requires provisioned VM templates and platform SDKs. Native toolchains must be validated on the configured host before use.
 
 ## Development
 
@@ -49,6 +49,7 @@ Use `Storage__UseMemory=true`, `Security__AdminToken` and a local API URL on por
 - [Architecture](docs/architecture.md)
 - [Operations and settings](docs/operations.md)
 - [Platform support](docs/platforms.md)
+- [Native worker setup](docs/native-worker.md)
 - [Test flows](docs/test-flows.md)
 - [Guides](guides/README.md)
 - [Quality reports](reports/README.md)

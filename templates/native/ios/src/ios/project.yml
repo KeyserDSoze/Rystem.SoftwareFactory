@@ -1,0 +1,41 @@
+name: FactoryApp
+options:
+  bundleIdPrefix: org.rystem.factory
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    CODE_SIGNING_ALLOWED: NO
+targets:
+  FactoryApp:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.rystem.factory.app
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+  FactoryAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [../../tests/ios/Unit]
+    dependencies: [{target: FactoryApp}]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+  FactoryAppUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [../../tests/ios/UI]
+    dependencies: [{target: FactoryApp}]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  FactoryApp:
+    build:
+      targets:
+        FactoryApp: all
+    test:
+      targets: [FactoryAppTests, FactoryAppUITests]

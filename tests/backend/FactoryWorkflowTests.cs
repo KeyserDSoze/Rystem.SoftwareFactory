@@ -117,6 +117,42 @@ public sealed class FactoryWorkflowTests
     }
 
     [Fact]
+    public void ScaffoldIncludesOnlySelectedNativeProjectsAndTheirTests()
+    {
+        var project = SoftwareProject.Create(Guid.NewGuid(), "Scene", "Build scene", platforms: ["ios", "android", "unreal", "blender"])
+            with { Features = [new Feature("scene", "Scene", "Create a scene", [])] };
+        var files = Scaffold.Generate(project);
+        foreach (var path in new[] { "src/ios/project.yml", "tests/ios/UI/StarterUITests.swift",
+            "src/android/app/build.gradle.kts", "tests/android/instrumented/StarterUiTest.kt",
+            "src/unreal/FactoryGame.uproject", "tests/unreal/FactoryTests.cpp",
+            "src/blender/scene.py", "tests/blender/test_scene.py" })
+            Assert.Contains(files, f => f.Path == path);
+        Assert.DoesNotContain(files, f => f.Path == "src/frontend/package.json");
+        var approved = project with { Stage = ProjectStage.ScriptApproved, Artifacts = files };
+        var updated = approved.SetTests([new("tests/unreal/FactoryTests.cpp", "replacement")]);
+        Assert.Equal("replacement", Assert.Single(updated.Artifacts, f => f.Path == "tests/unreal/FactoryTests.cpp").Content);
+    }
+
+    [Fact]
+    public async Task WorkersOnlyClaimProjectsTheyCanRunAndInfrastructureErrorsStopAutopilot()
+    {
+        var store = new MemoryDocumentStore();
+        var factory = new FactoryService(store, new FakeAi(), new NoReplicas());
+        var queue = new VerificationQueue(store, factory);
+        var pilot = new Autopilot(store, factory, queue);
+        var ct = CancellationToken.None;
+        var project = await factory.Create("Scene", "Build scene", null, ["dotnet", "blender"], ct);
+        await pilot.Start(project.Value.Id, 2, ct);
+        for (var i = 0; i < 6; i++) await pilot.Tick(ct);
+        Assert.Null(await queue.Claim(ct, ["dotnet", "react"]));
+        var job = Assert.IsType<VerificationJob>(await queue.Claim(ct, ["dotnet", "blender"]));
+        await queue.Complete(job.Id, job.Lease!.Value, false, false, "Tool unavailable", ct, infrastructureError: true);
+        await pilot.Tick(ct);
+        Assert.Equal("failed", (await pilot.Get(project.Value.Id, ct))!.Value.Status);
+        Assert.Equal("error", Assert.Single(await queue.ForProject(project.Value.Id, ct)).Status);
+    }
+
+    [Fact]
     public void GeneratedBrowserTestsBuildTheBackendBeforeStartingIt()
     {
         var project = SoftwareProject.Create(Guid.NewGuid(), "Inventory", "Track stock", platforms: ["dotnet", "react"])
