@@ -1,0 +1,231 @@
+using System.Text.RegularExpressions;
+
+namespace Factory.Domains;
+
+public sealed class DomainException(string message) : Exception(message) { }
+
+public enum ProjectStage
+{
+    Draft, DesignReady, DesignApproved, ScriptReady, ScriptApproved,
+    TestsReady, RedVerified, CodeReady, GreenVerified, Reviewed
+}
+
+public sealed record TestFlow(string Id, string Description, string[] FeatureIds, string[] Steps, string Expected);
+public sealed record Feature(string Id, string Name, string Description, Feature[] Children,
+    string[]? AcceptanceCriteria = null, TestFlow[]? Flows = null);
+
+public sealed record Artifact(string Path, string Content)
+{
+    public static void ValidatePath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Length > 240 ||
+            path.Contains('\\') || path.Contains(':') || path.Any(char.IsControl) ||
+            path.Split('/').Any(s => string.IsNullOrWhiteSpace(s) || s is "." or ".."))
+            throw new DomainException("Invalid relative artifact path.");
+    }
+}
+
+public sealed record Evidence(bool Passed, string Summary, DateTimeOffset RecordedAt);
+
+public sealed record SoftwareProject(
+    Guid Id, string Name, string Brief, Guid? SuiteId, ProjectStage Stage,
+    string[] Platforms, Feature[] Features, Artifact[] Artifacts, Evidence? Red, Evidence? Green, string? Review = null)
+{
+    public static SoftwareProject Create(Guid id, string name, string brief, Guid? suiteId = null, string[]? platforms = null)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 120 ||
+            string.IsNullOrWhiteSpace(brief) || brief.Length > 12000)
+            throw new DomainException("A name and brief are required within the allowed length.");
+        var selected = platforms ?? ["dotnet", "react"];
+        string[] supported = ["dotnet", "react", "ios", "android", "unreal", "blender"];
+        if (selected.Length == 0 || selected.Distinct().Count() != selected.Length || selected.Any(p => !supported.Contains(p)))
+            throw new DomainException("Select at least one supported platform.");
+        return new(id, name.Trim(), brief.Trim(), suiteId, ProjectStage.Draft, selected, [], [], null, null);
+    }
+
+    private void Require(ProjectStage stage)
+    {
+        if (Stage != stage) throw new DomainException($"Expected {stage}, found {Stage}.");
+    }
+
+    public SoftwareProject SetDesign(Feature[] features)
+    {
+        if (Stage is not (ProjectStage.Draft or ProjectStage.DesignReady)) throw new DomainException("Design cannot be changed in this stage.");
+        if (features is null || features.Length == 0) throw new DomainException("At least one feature is required.");
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var flows = new List<TestFlow>();
+        void Validate(Feature feature, int depth)
+        {
+            if (feature is null || depth > 8 || string.IsNullOrWhiteSpace(feature.Id) ||
+                !Regex.IsMatch(feature.Id, "^[a-z0-9]+(?:-[a-z0-9]+)*$") || feature.Id.Length > 80 ||
+                !ids.Add(feature.Id) || ids.Count > 500 || string.IsNullOrWhiteSpace(feature.Name) ||
+                string.IsNullOrWhiteSpace(feature.Description) || feature.Children is null)
+                throw new DomainException("Features need unique slugs, names and descriptions.");
+            if (feature.AcceptanceCriteria is null || feature.AcceptanceCriteria.Length == 0 ||
+                feature.AcceptanceCriteria.Any(string.IsNullOrWhiteSpace) || feature.Flows is null || feature.Flows.Length == 0)
+                throw new DomainException("Each feature needs acceptance criteria and test flows.");
+            flows.AddRange(feature.Flows);
+            foreach (var child in feature.Children) Validate(child, depth + 1);
+        }
+        foreach (var feature in features) Validate(feature, 0);
+        var flowIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var flow in flows)
+            if (flow is null || string.IsNullOrWhiteSpace(flow.Id) || !flowIds.Add(flow.Id) ||
+                string.IsNullOrWhiteSpace(flow.Description) || string.IsNullOrWhiteSpace(flow.Expected) ||
+                flow.FeatureIds is null || flow.FeatureIds.Length == 0 || flow.FeatureIds.Any(id => !ids.Contains(id)) ||
+                flow.Steps is null || flow.Steps.Length == 0 || flow.Steps.Any(string.IsNullOrWhiteSpace))
+                throw new DomainException("Test flows need unique IDs, steps, expected results and valid feature references.");
+        return this with { Features = features, Stage = ProjectStage.DesignReady };
+    }
+
+    public SoftwareProject ApproveDesign()
+    {
+        Require(ProjectStage.DesignReady);
+        return this with { Stage = ProjectStage.DesignApproved };
+    }
+
+    private SoftwareProject AddArtifacts(Artifact[] artifacts, string? prefix, ProjectStage stage)
+    {
+        if (artifacts is null || artifacts.Length == 0) throw new DomainException("Artifacts are required.");
+        var paths = Artifacts.Select(a => a.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var artifact in artifacts)
+        {
+            if (artifact is null) throw new DomainException("Invalid artifact.");
+            Artifact.ValidatePath(artifact.Path);
+            if ((prefix is not null && !artifact.Path.StartsWith(prefix, StringComparison.Ordinal)) ||
+                artifact.Content is null || artifact.Content.Length > 1_000_000 || !paths.Add(artifact.Path))
+                throw new DomainException($"Artifact path, size or uniqueness is invalid: {artifact.Path}.");
+        }
+        return this with { Artifacts = [.. Artifacts, .. artifacts], Stage = stage };
+    }
+
+    public SoftwareProject SetScript(Artifact[] artifacts)
+    {
+        Require(ProjectStage.DesignApproved);
+        return AddArtifacts(artifacts, null, ProjectStage.ScriptReady);
+    }
+
+    public SoftwareProject ApproveScript()
+    {
+        Require(ProjectStage.ScriptReady);
+        return this with { Stage = ProjectStage.ScriptApproved };
+    }
+
+    public SoftwareProject SetTests(Artifact[] artifacts)
+    {
+        Require(ProjectStage.ScriptApproved);
+        return AddArtifacts(artifacts, "tests/", ProjectStage.TestsReady);
+    }
+
+    public SoftwareProject RecordRed(bool failedAsExpected, string summary)
+    {
+        Require(ProjectStage.TestsReady);
+        if (!failedAsExpected || string.IsNullOrWhiteSpace(summary)) throw new DomainException("A failing test with evidence is required.");
+        return this with { Red = new(false, summary, DateTimeOffset.UtcNow), Stage = ProjectStage.RedVerified };
+    }
+
+    public SoftwareProject SetCode(Artifact[] artifacts)
+    {
+        Require(ProjectStage.RedVerified);
+        if (artifacts is null || artifacts.Length == 0) throw new DomainException("Code artifacts are required.");
+        var replacementPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var artifact in artifacts)
+        {
+            if (artifact is null) throw new DomainException("Invalid artifact.");
+            Artifact.ValidatePath(artifact.Path);
+            if (!artifact.Path.StartsWith("src/", StringComparison.Ordinal) || !replacementPaths.Add(artifact.Path))
+                throw new DomainException("Code must use unique src/ paths.");
+        }
+        var retained = Artifacts.Where(a => !replacementPaths.Contains(a.Path)).ToArray();
+        return (this with { Artifacts = retained }).AddArtifacts(artifacts, "src/", ProjectStage.CodeReady);
+    }
+
+    public SoftwareProject RecordGreen(bool passed, string summary)
+    {
+        Require(ProjectStage.CodeReady);
+        if (!passed || string.IsNullOrWhiteSpace(summary)) throw new DomainException("Passing test evidence is required.");
+        return this with { Green = new(true, summary, DateTimeOffset.UtcNow), Stage = ProjectStage.GreenVerified };
+    }
+    public SoftwareProject RepairTests(Artifact[] artifacts)
+    {
+        Require(ProjectStage.TestsReady);
+        return Replace(artifacts, "tests/", ProjectStage.TestsReady);
+    }
+
+    public SoftwareProject RepairCode(Artifact[] artifacts)
+    {
+        Require(ProjectStage.CodeReady);
+        return Replace(artifacts, "src/", ProjectStage.CodeReady);
+    }
+
+    private SoftwareProject Replace(Artifact[] artifacts, string prefix, ProjectStage stage)
+    {
+        if (artifacts is null || artifacts.Length == 0) throw new DomainException("Artifacts are required.");
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var artifact in artifacts)
+        {
+            if (artifact is null) throw new DomainException("Invalid artifact.");
+            Artifact.ValidatePath(artifact.Path);
+            if (!artifact.Path.StartsWith(prefix, StringComparison.Ordinal) || !paths.Add(artifact.Path))
+                throw new DomainException("Invalid replacement path.");
+        }
+        return (this with { Artifacts = Artifacts.Where(a => !paths.Contains(a.Path)).ToArray() })
+            .AddArtifacts(artifacts, prefix, stage);
+    }
+
+    public SoftwareProject SetReview(string review)
+    {
+        Require(ProjectStage.GreenVerified);
+        if (string.IsNullOrWhiteSpace(review)) throw new DomainException("Review is required.");
+        return this with { Review = review, Stage = ProjectStage.Reviewed };
+    }
+}
+
+public sealed record SoftwareSuite(Guid Id, string Name)
+{
+    public static SoftwareSuite Create(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 120) throw new DomainException("A suite name is required.");
+        return new(Guid.NewGuid(), name.Trim());
+    }
+}
+
+public sealed record AiIntegration(string Id, string BaseUrl, string Model, string SecretId,
+    string Provider = "openai-compatible", string? ApiVersion = null);
+public sealed record RouteTarget(string IntegrationId);
+public sealed record RoleProfile(string Id, string Instructions, string Task, RouteTarget[]? Targets = null);
+public sealed record FactorySettings(
+    string Language, AiIntegration[] Integrations,
+    Dictionary<string, RouteTarget[]> Routes, RoleProfile[] Roles)
+{
+    public static readonly string[] Tasks = ["brainstorm", "analysis", "test-design", "implementation", "review"];
+    public static FactorySettings Default() => new("en", [],
+        Tasks.ToDictionary(t => t, _ => Array.Empty<RouteTarget>()),
+        [new("brainstormer", "Propose diverse feature ideas and identify assumptions.", "brainstorm"),
+         new("functional-analyst", "Refine features into clear, testable requirements.", "analysis"),
+         new("test-engineer", "Design tests before implementation.", "test-design"),
+         new("developer", "Implement the approved design using DDD and TDD.", "implementation"),
+         new("reviewer", "Review behavior, safety and test coverage.", "review")]);
+
+    public void Validate()
+    {
+        if (Language is not ("en" or "it") || Integrations is null || Routes is null || Roles is null)
+            throw new DomainException("Invalid settings.");
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var integration in Integrations)
+            if (integration is null || string.IsNullOrWhiteSpace(integration.Id) || !ids.Add(integration.Id) ||
+                string.IsNullOrWhiteSpace(integration.Model) || string.IsNullOrWhiteSpace(integration.SecretId) ||
+                integration.Provider is not ("openai-compatible" or "azure-openai" or "github-models") ||
+                (integration.Provider == "azure-openai" && string.IsNullOrWhiteSpace(integration.ApiVersion)) ||
+                !Uri.TryCreate(integration.BaseUrl, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
+                uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
+                throw new DomainException("Integrations require unique IDs, HTTPS URLs, models and secret IDs.");
+        foreach (var (task, targets) in Routes)
+            if (!Tasks.Contains(task) || targets is null || targets.Any(t => t is null || !ids.Contains(t.IntegrationId)))
+                throw new DomainException("Routes must reference existing integrations and known tasks.");
+        if (Roles.Any(r => r is null || string.IsNullOrWhiteSpace(r.Id) || string.IsNullOrWhiteSpace(r.Instructions) ||
+            !Tasks.Contains(r.Task) || (r.Targets is not null && r.Targets.Any(t => t is null || !ids.Contains(t.IntegrationId)))) ||
+            Roles.Select(r => r.Id).Distinct().Count() != Roles.Length)
+            throw new DomainException("Roles must have unique IDs, instructions and known tasks.");
+    }
+}

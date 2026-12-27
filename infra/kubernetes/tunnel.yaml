@@ -1,0 +1,21 @@
+# Apply separately after creating the tunnel-token secret and configuring Cloudflare Access.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: factory-tunnel
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: factory-tunnel }
+  template:
+    metadata:
+      labels: { app: factory-tunnel }
+    spec:
+      containers:
+        - name: cloudflared
+          image: cloudflare/cloudflared:latest
+          args: ["tunnel", "--no-autoupdate", "run"]
+          env:
+            - name: TUNNEL_TOKEN
+              valueFrom:
+                secretKeyRef: { name: factory-tunnel, key: token }

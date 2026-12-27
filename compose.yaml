@@ -1,0 +1,55 @@
+name: software-factory
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: factory
+      POSTGRES_USER: factory
+      POSTGRES_PASSWORD: ${FACTORY_DB_PASSWORD:?Run scripts/init-env.py first}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - factory-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U factory -d factory"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  api:
+    image: software-factory-api:local
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    environment:
+      ConnectionStrings__Factory: "Host=postgres;Database=factory;Username=factory;Password=${FACTORY_DB_PASSWORD:?Run scripts/init-env.py first}"
+      Security__AdminToken: ${FACTORY_ADMIN_TOKEN:?Run scripts/init-env.py first}
+      Security__RunnerToken: ${FACTORY_RUNNER_TOKEN:?Run scripts/init-env.py first}
+      Ai__AllowedHosts__0: ${FACTORY_AI_HOST:-api.openai.com}
+      Ai__Secrets__openai: ${FACTORY_OPENAI_KEY:-}
+      Replicas__github__Token: ${FACTORY_GITHUB_TOKEN:-}
+      Replicas__google__Token: ${FACTORY_GOOGLE_TOKEN:-}
+      Replicas__onedrive__Token: ${FACTORY_ONEDRIVE_TOKEN:-}
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+  web:
+    image: software-factory-web:local
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    ports:
+      - "127.0.0.1:${WEB_PORT:-5173}:80"
+    depends_on:
+      - api
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - web
+volumes:
+  factory-data:

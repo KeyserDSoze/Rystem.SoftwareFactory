@@ -1,0 +1,23 @@
+# Software Factory — Guida all’area di lavoro
+
+## Aprire l’area di lavoro
+
+La pagina Progetti mostra i progetti e le fasi dell’autopilot. Seleziona **Nuovo progetto** per inserire nome, descrizione, piattaforme ed eventuale suite.
+
+![Area progetti](../images/projects-it.png)
+
+## Collegare e configurare l’AI
+
+Apri Impostazioni e inserisci il token amministratore fornito dall’operatore. Aggiungi un’integrazione con endpoint, modello e ID del segreto. Inserisci gli ID delle integrazioni in ordine di priorità per ogni task. Un ruolo può usare un percorso AI dedicato.
+
+![Impostazioni e routing AI](../images/settings-it.png)
+
+## Progettare e sviluppare
+
+Apri un progetto e avvia l’autopilot. Controlla funzionalità, criteri di accettazione e flussi di test. Modifica il disegno se necessario, poi approvalo. Controlla e approva la struttura prima di generare i test.
+
+Accoda la verifica nelle fasi rosso e verde. Aggiorna il progetto per vedere il risultato dell’esecutore. Puoi correggere e ripetere una verifica fallita. Scarica l’archivio per esaminare file ed evidenze.
+
+## Note operative
+
+L’esecutore deve essere in funzione. La verifica delle piattaforme native non è ancora disponibile. Mantieni privati i token e usa HTTPS per l’accesso remoto.
