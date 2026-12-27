@@ -28,6 +28,14 @@ L’autopilot può fermarsi per approvare disegno e struttura. Imposta i limiti 
 
 ![Pannello Copilot](../images/copilot-it.png)
 
+## Area di redazione
+
+Avvia una fase dal flusso del progetto o seleziona una funzionalità nell’area editoriale. Esegui i passi per esaminare proposta, rilievi e decisione del direttore. Applica la proposta quando è pronta. La cronologia confronta file e ripristina revisioni precedenti.
+
+Squadre AI contiene i profili editoriali. Impostazioni mostra l’utilizzo dei provider e i limiti e prezzi configurabili. Ricerca e memoria delle decisioni sono disponibili nel progetto.
+
+![Area di redazione](../images/editorial-it.png)
+
 ## Note operative
 
 L’esecutore deve essere in funzione. La verifica nativa richiede un worker nativo configurato separatamente. Mantieni privati i token e usa HTTPS per l’accesso remoto.

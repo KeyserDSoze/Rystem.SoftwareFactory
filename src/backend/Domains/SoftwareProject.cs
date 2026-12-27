@@ -220,14 +220,17 @@ public sealed record SoftwareSuite(Guid Id, string Name)
 }
 
 public sealed record AiIntegration(string Id, string BaseUrl, string Model, string SecretId,
-    string Provider = "openai-compatible", string? ApiVersion = null);
+    string Provider = "openai-compatible", string? ApiVersion = null, int? MaxInputTokens = null,
+    int? MaxOutputTokens = null, double? InputPricePerMillion = null, double? OutputPricePerMillion = null);
 public sealed record RouteTarget(string IntegrationId);
 public sealed record RoleProfile(string Id, string Instructions, string Task, RouteTarget[]? Targets = null);
 public sealed record SquadProfile(string Id, string Task, string[] RoleIds, int Rounds = 1);
+public sealed record EditorialProfile(string Kind, string CreatorRoleId, string[] ReviewerRoleIds,
+    string DirectorRoleId, int MaxRounds = 2, double MinimumScore = 7);
 public sealed record FactorySettings(
     string Language, AiIntegration[] Integrations,
     Dictionary<string, RouteTarget[]> Routes, RoleProfile[] Roles, SquadProfile[]? Squads = null,
-    string[]? CopilotDisabledTools = null)
+    string[]? CopilotDisabledTools = null, EditorialProfile[]? EditorialProfiles = null)
 {
     public static readonly string[] Tasks = ["brainstorm", "analysis", "test-design", "implementation", "review", "copilot"];
     public static FactorySettings Default() => new("en", [],
@@ -251,6 +254,9 @@ public sealed record FactorySettings(
                 string.IsNullOrWhiteSpace(integration.Model) || string.IsNullOrWhiteSpace(integration.SecretId) ||
                 integration.Provider is not ("openai-compatible" or "azure-openai" or "github-models") ||
                 (integration.Provider == "azure-openai" && string.IsNullOrWhiteSpace(integration.ApiVersion)) ||
+                integration.MaxInputTokens is <= 0 or > 10_000_000 || integration.MaxOutputTokens is <= 0 or > 1_000_000 ||
+                integration.InputPricePerMillion is double ip && (!double.IsFinite(ip) || ip is < 0 or > 100_000) ||
+                integration.OutputPricePerMillion is double op && (!double.IsFinite(op) || op is < 0 or > 100_000) ||
                 !Uri.TryCreate(integration.BaseUrl, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
                 uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
                 throw new DomainException("Integrations require unique IDs, HTTPS URLs, models and secret IDs.");
@@ -269,5 +275,15 @@ public sealed record FactorySettings(
             squads.Select(s => s.Id).Distinct().Count() != squads.Length ||
             squads.Select(s => s.Task).Distinct().Count() != squads.Length)
             throw new DomainException("Squads require unique IDs and tasks, matching roles and one to three rounds.");
+        var profiles = EditorialProfiles ?? [];
+        if (profiles.Length > 5 || profiles.Any(p => p is null ||
+            !new[] { "design", "scaffold", "tests", "code", "review" }.Contains(p.Kind) ||
+            !Roles.Any(r => r.Id == p.CreatorRoleId) || !Roles.Any(r => r.Id == p.DirectorRoleId) ||
+            p.ReviewerRoleIds is null || p.ReviewerRoleIds.Length is < 1 or > 6 ||
+            p.ReviewerRoleIds.Distinct().Count() != p.ReviewerRoleIds.Length ||
+            p.ReviewerRoleIds.Any(id => !Roles.Any(r => r.Id == id)) ||
+            p.MaxRounds is < 1 or > 5 || !double.IsFinite(p.MinimumScore) || p.MinimumScore is < 0 or > 10) ||
+            profiles.Select(p => p.Kind).Distinct().Count() != profiles.Length)
+            throw new DomainException("Editorial profiles require valid roles, unique kinds, one to five rounds and a score from 0 to 10.");
     }
 }

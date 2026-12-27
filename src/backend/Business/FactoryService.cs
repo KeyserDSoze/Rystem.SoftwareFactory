@@ -5,6 +5,9 @@ using System.Text.Json;
 
 namespace Factory.Business;
 
+public sealed record ProjectVersion(Guid ProjectId, long Revision, ProjectStage Stage, DateTimeOffset SavedAt, SoftwareProject Project);
+public sealed record ProjectVersionInfo(long Revision, ProjectStage Stage, DateTimeOffset SavedAt);
+
 public sealed class FactoryService(IDocumentStore store, IAiRouter ai, ISettingsReplica replicas)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -51,7 +54,33 @@ public sealed class FactoryService(IDocumentStore store, IAiRouter ai, ISettings
         var current = await Project(id, ct);
         if (current.Revision != revision) throw new ConcurrencyException();
         var updated = change(current.Value);
-        return new(updated, await store.Save("project", id.ToString(), updated, revision, ct));
+        return await Persist(current, updated, ct);
+    }
+
+    private async Task<Stored<SoftwareProject>> Persist(Stored<SoftwareProject> current, SoftwareProject updated, CancellationToken ct)
+    {
+        var id = current.Value.Id;
+        var key = id + ":" + current.Revision;
+        var snapshot = new ProjectVersion(id, current.Revision, current.Value.Stage, DateTimeOffset.UtcNow, current.Value);
+        try { await store.Save("project-version", key, snapshot, 0, ct); }
+        catch (ConcurrencyException) { } // An immutable snapshot for this revision already exists.
+        return new(updated, await store.Save("project", id.ToString(), updated, current.Revision, ct));
+    }
+
+    public async Task<ProjectVersionInfo[]> Versions(Guid id, CancellationToken ct)
+    {
+        await Project(id, ct);
+        return (await store.List<ProjectVersion>("project-version", ct)).Select(x => x.Value)
+            .Where(x => x.ProjectId == id).OrderByDescending(x => x.Revision)
+            .Select(x => new ProjectVersionInfo(x.Revision, x.Stage, x.SavedAt)).ToArray();
+    }
+    public async Task<ProjectVersion> Version(Guid id, long revision, CancellationToken ct) =>
+        (await store.Get<ProjectVersion>("project-version", id + ":" + revision, ct))?.Value ?? throw new KeyNotFoundException();
+    public async Task<Stored<SoftwareProject>> Restore(Guid id, long target, long revision, CancellationToken ct)
+    {
+        var snapshot = await Version(id, target, ct);
+        if (snapshot.ProjectId != id || snapshot.Revision >= revision) throw new DomainException("Select an earlier project revision.");
+        return await Change(id, revision, _ => snapshot.Project, ct);
     }
 
     private sealed record FeatureResponse(Feature[] Features);
@@ -111,7 +140,7 @@ public sealed class FactoryService(IDocumentStore store, IAiRouter ai, ISettings
             default:
                 throw new DomainException("This stage requires approval or test evidence before continuing.");
         }
-        return new(next, await store.Save("project", id.ToString(), next, revision, ct));
+        return await Persist(current, next, ct);
     }
 
     public async Task<Stored<SoftwareProject>> Repair(Guid id, long revision, CancellationToken ct)
@@ -135,7 +164,7 @@ public sealed class FactoryService(IDocumentStore store, IAiRouter ai, ISettings
             "All paths must start with " + prefix + ". Do not weaken tests to hide defects.", context, id, revision, ct);
         var files = Parse<ArtifactResponse>(answer).Artifacts;
         var next = p.Stage == ProjectStage.TestsReady ? p.RepairTests(files) : p.RepairCode(files);
-        return new(next, await store.Save("project", id.ToString(), next, revision, ct));
+        return await Persist(current, next, ct);
     }
 
     private static T Parse<T>(string text)

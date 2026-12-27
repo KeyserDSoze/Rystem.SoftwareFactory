@@ -1,0 +1,242 @@
+import { useCallback, useEffect, useState } from 'react';
+import { request, type Decision, type EditorialKind, type EditorialProfile, type EditorialRun, type Feature, type Project, type Settings, type Stored } from '../lib/api';
+import { Button } from './ui/button';
+import { Input, Textarea } from './ui/input';
+
+const kinds: EditorialKind[] = ['design', 'scaffold', 'tests', 'code', 'review'];
+const flatten = (fs: Feature[]): Feature[] => fs.flatMap(f => [f, ...flatten(f.children)]);
+const available = (stage: Project['stage']): EditorialKind[] => {
+  switch (stage) {
+    case 'Draft': case 'DesignReady': return ['design'];
+    case 'DesignApproved': return ['scaffold'];
+    case 'ScriptApproved': case 'TestsReady': return ['tests'];
+    case 'RedVerified': case 'CodeReady': return ['code'];
+    case 'GreenVerified': return ['review'];
+    default: return [];
+  }
+};
+
+export function EditorialSettings({ value, onChange, italian }: {
+  value: Settings; onChange: (v: Settings) => void; italian: boolean;
+}) {
+  const profiles = value.editorialProfiles ?? [];
+  const tr = (en: string, it: string) => italian ? it : en;
+  const update = (index: number, patch: Partial<EditorialProfile>) =>
+    onChange({ ...value, editorialProfiles: profiles.map((p, i) => i === index ? { ...p, ...patch } : p) });
+  return <section className="ui-card panel"><h2>{tr('Editorial teams', 'Squadre editoriali')}</h2>
+    <p>{tr('Configure separate creators, reviewers and directors for each stage. Unconfigured stages use the default roles.', 'Configura creatori, revisori e direttori per fase. Le fasi non configurate usano i ruoli predefiniti.')}</p>
+    {profiles.map((p, i) => <div className="team-card" key={i}>
+      <label>{tr('Stage', 'Fase')}<select className="ui-input" value={p.kind} onChange={e => update(i, { kind: e.target.value as EditorialKind })}>
+        {kinds.filter(k => k === p.kind || !profiles.some(x => x.kind === k)).map(k => <option key={k}>{k}</option>)}</select></label>
+      {(['creatorRoleId', 'directorRoleId'] as const).map(field => <label key={field}>{field === 'creatorRoleId' ? tr('Creator', 'Creatore') : tr('Director', 'Direttore')}
+        <select className="ui-input" value={p[field]} onChange={e => update(i, { [field]: e.target.value })}>
+          {value.roles.map(r => <option key={r.id} value={r.id}>{r.id} · {r.task}</option>)}</select></label>)}
+      <label>{tr('Reviewer IDs, comma separated', 'ID revisori separati da virgola')}
+        <Input defaultValue={p.reviewerRoleIds.join(', ')} onChange={e => update(i, { reviewerRoleIds: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })}/></label>
+      <label>{tr('Maximum rounds', 'Cicli massimi')}<Input type="number" min={1} max={5} value={p.maxRounds} onChange={e => update(i, { maxRounds: +e.target.value })}/></label>
+      <label>{tr('Minimum score', 'Punteggio minimo')}<Input type="number" min={0} max={10} step={0.5} value={p.minimumScore} onChange={e => update(i, { minimumScore: +e.target.value })}/></label>
+      <Button variant="ghost" size="sm" onClick={() => onChange({ ...value, editorialProfiles: profiles.filter((_, n) => n !== i) })}>{tr('Remove', 'Rimuovi')}</Button>
+    </div>)}
+    <Button variant="secondary" disabled={!value.roles.length || profiles.length >= kinds.length} onClick={() => {
+      const kind = kinds.find(k => !profiles.some(p => p.kind === k));
+      if (kind) onChange({ ...value, editorialProfiles: [...profiles, { kind, creatorRoleId: value.roles[0].id,
+        reviewerRoleIds: [value.roles.at(-1)!.id], directorRoleId: value.roles.at(-1)!.id, maxRounds: 2, minimumScore: 7 }] });
+    }}>{tr('Add editorial profile', 'Aggiungi profilo editoriale')}</Button>
+  </section>;
+}
+
+function comparison(before: string, after: string) {
+  const a = before.split('\n'), b = after.split('\n');
+  let first = 0, last = 0;
+  while (first < a.length && first < b.length && a[first] === b[first]) first++;
+  while (last < a.length - first && last < b.length - first && a[a.length - last - 1] === b[b.length - last - 1]) last++;
+  return [...a.slice(first, Math.min(a.length - last, first + 100)).map(x => '- ' + x),
+    ...b.slice(first, Math.min(b.length - last, first + 100)).map(x => '+ ' + x)].join('\n') || 'No changes';
+}
+
+export function EditorialWorkspace({ project, revision, italian, running, requestedRun, onApplied }: {
+  project: Project; revision: number; italian: boolean; running?: boolean; requestedRun?: string; onApplied: () => void;
+}) {
+  const tr = (en: string, it: string) => italian ? it : en;
+  const [runs, setRuns] = useState<Stored<EditorialRun>[]>([]);
+  const [notes, setNotes] = useState<Decision[]>([]);
+  const [selected, setSelected] = useState('');
+  const [feature, setFeature] = useState('');
+  const [query, setQuery] = useState('');
+  const [context, setContext] = useState<{ estimatedTokens: number; truncated: boolean; files: { path: string }[] } | null>(null);
+  const [hits, setHits] = useState<{ path: string; snippet: string }[]>([]);
+  const [plan, setPlan] = useState<{ kind: string; creator: string; reviewers: string[]; director: string; maxRounds: number; minimumScore: number; maximumCalls: number }[]>([]);
+  const [topic, setTopic] = useState('');
+  const [reason, setReason] = useState('');
+  const [decision, setDecision] = useState('open');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [forkRound, setForkRound] = useState<number | null>(null);
+  const [forkCandidate, setForkCandidate] = useState('');
+  const base = '/projects/' + project.id;
+  const reload = useCallback(async () => {
+    const [r, n] = await Promise.all([request<Stored<EditorialRun>[]>(base + '/editorial'), request<Decision[]>(base + '/decisions')]);
+    setRuns(r); setNotes(n);
+  }, [base]);
+  useEffect(() => { void reload().catch(e => setError(String(e.message ?? e))); }, [reload, revision]);
+  useEffect(() => { if (requestedRun) { setSelected(requestedRun); void reload().catch(() => undefined); } }, [requestedRun, reload]);
+  useEffect(() => { void request<typeof plan>('/editorial/plan').then(setPlan).catch(() => undefined); }, []);
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => { void reload().catch(() => undefined); }, 7000);
+    return () => window.clearInterval(timer);
+  }, [running, reload]);
+  const run = runs.find(r => r.value.id === selected) ?? runs[0];
+  const perform = async (action: () => Promise<void>) => {
+    setBusy(true); setError('');
+    try { await action(); } catch (e) { setError(e instanceof Error ? e.message : 'Request failed'); }
+    finally { setBusy(false); }
+  };
+  const create = (kind: EditorialKind) => void perform(async () => {
+    const r = await request<Stored<EditorialRun>>(base + '/editorial', 'POST', { revision, kind, featureId: feature || null });
+    await reload(); setSelected(r.value.id);
+  });
+  const act = (action: 'step' | 'apply' | 'cancel') => {
+    if (!run) return;
+    void perform(async () => {
+      const r = await request<Stored<EditorialRun>>('/editorial/' + run.value.id + '/' + action, 'POST', { revision: run.revision });
+      await reload(); setSelected(r.value.id); if (action === 'apply') onApplied();
+    });
+  };
+  const advance = () => {
+    if (!run) return;
+    void perform(async () => {
+      let r = run;
+      while (['brainstorm', 'create', 'review', 'decide'].includes(r.value.phase)) {
+        r = await request<Stored<EditorialRun>>('/editorial/' + r.value.id + '/step', 'POST', { revision: r.revision });
+        setRuns(old => old.map(x => x.value.id === r.value.id ? r : x));
+      }
+      await reload();
+    });
+  };
+  const fork = () => {
+    if (!run || forkRound === null) return;
+    void perform(async () => {
+      JSON.parse(forkCandidate);
+      const r = await request<Stored<EditorialRun>>('/editorial/' + run.value.id + '/fork', 'POST',
+        { revision: run.revision, round: forkRound, candidate: forkCandidate });
+      await reload(); setSelected(r.value.id); setForkRound(null);
+    });
+  };
+  const pretty = (s: string) => { try { return JSON.stringify(JSON.parse(s), null, 2); } catch { return s; } };
+  return <section className="ui-card panel editorial-panel">
+    <h2>{tr('Editorial workspace', 'Redazione')}</h2>
+    <p>{tr('Create, review and decide on a deliverable. Apply only after inspecting the candidate.', 'Crea, valuta e decidi sul risultato. Applica dopo aver esaminato la proposta.')}</p>
+    <details><summary>{tr('Editorial execution plan', 'Piano editoriale')}</summary>
+      {plan.map(p => <p key={p.kind}><strong>{p.kind}</strong> · {p.creator} → {p.reviewers.join(', ')} → {p.director} · {p.maxRounds} × · ≥ {p.minimumScore} · ≤ {p.maximumCalls} AI</p>)}
+    </details>
+    <div className="action-row"><label>{tr('Feature scope', 'Ambito funzionalità')}
+      <select className="ui-input" value={feature} onChange={e => setFeature(e.target.value)}>
+        <option value="">{tr('Whole project', 'Intero progetto')}</option>
+        {flatten(project.features).map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+      {available(project.stage).map(k => <Button variant="secondary" key={k} disabled={busy || (!!feature && (k === 'scaffold' || k === 'review' || project.stage === 'Draft'))}
+        onClick={() => create(k)}>{tr('Start', 'Avvia')} {k}</Button>)}</div>
+    {runs.length > 0 && <label>{tr('Editorial runs', 'Esecuzioni editoriali')}<select className="ui-input" value={run?.value.id ?? ''} onChange={e => setSelected(e.target.value)}>
+      {runs.map(r => <option key={r.value.id} value={r.value.id}>{r.value.kind} · {r.value.featureId ?? 'all'} · {r.value.phase} · {r.value.id.slice(0, 8)}</option>)}</select></label>}
+    {run && <div className="team-card">
+      <strong>{run.value.kind} · {run.value.phase} · {tr('round', 'ciclo')} {run.value.round}</strong>
+      <p>{run.value.lineup.creator.id} → {run.value.lineup.reviewers.map(r => r.id).join(', ')} → {run.value.lineup.director.id} · {run.value.calls} AI</p>
+      <div className="action-row">
+        {['brainstorm', 'create', 'review', 'decide'].includes(run.value.phase) && <>
+          <Button disabled={busy} onClick={() => act('step')}>{tr('Next step', 'Prossimo passo')}</Button>
+          <Button variant="secondary" disabled={busy} onClick={advance}>{tr('Run to decision', 'Esegui fino alla decisione')}</Button></>}
+        {run.value.phase === 'awaiting-approval' && <Button disabled={busy} onClick={() => act('apply')}>{tr('Apply candidate', 'Applica proposta')}</Button>}
+        {!['applied', 'cancelled'].includes(run.value.phase) && <Button variant="ghost" disabled={busy} onClick={() => act('cancel')}>{tr('Cancel run', 'Annulla esecuzione')}</Button>}
+      </div>
+      {run.value.ideas.map((x, i) => <details key={i}><summary>{x.roleId} · {tr('ideas', 'idee')}</summary><pre>{x.text}</pre></details>)}
+      {run.value.versions.map((v, i) => <details key={v.round}><summary>{tr('Version', 'Versione')} {v.round} · {v.decision?.verdict ?? '…'} {v.decision?.score ?? ''}</summary>
+        <pre>{comparison(i > 0 ? pretty(run.value.versions[i - 1].candidate) : '', pretty(v.candidate))}</pre>
+        <details><summary>{tr('Full candidate', 'Proposta completa')}</summary><pre>{pretty(v.candidate)}</pre></details>
+        <Button variant="secondary" size="sm" disabled={busy || run.value.phase === 'applied' || run.value.phase === 'cancelled'} onClick={() => {
+          setForkRound(v.round); setForkCandidate(pretty(v.candidate));
+        }}>{tr('Fork or edit candidate', 'Crea variante o modifica')}</Button>
+        {v.reviews.map((r, n) => <div key={n}><strong>{r.roleId}</strong><pre>{JSON.stringify(r.findings, null, 2)}</pre></div>)}
+        {v.decision && <pre>{JSON.stringify(v.decision, null, 2)}</pre>}</details>)}
+      {forkRound !== null && <div className="copilot-form">
+        <label>{tr('Variant JSON', 'JSON variante')} · {forkRound}<Textarea value={forkCandidate} onChange={e => setForkCandidate(e.target.value)}/></label>
+        <div className="action-row"><Button disabled={busy} onClick={fork}>{tr('Review variant', 'Valuta variante')}</Button>
+          <Button variant="ghost" onClick={() => setForkRound(null)}>{tr('Cancel', 'Annulla')}</Button></div>
+      </div>}
+    </div>}
+    <details><summary>{tr('Context and code search', 'Contesto e ricerca nel codice')}</summary>
+      <div className="inline-form"><label>{tr('Search terms', 'Termini')}<Input value={query} onChange={e => setQuery(e.target.value)}/></label>
+        <Button disabled={busy || !query.trim()} onClick={() => void perform(async () => {
+          const q = encodeURIComponent(query);
+          const [c, h] = await Promise.all([request<NonNullable<typeof context>>(base + '/context?query=' + q),
+            request<typeof hits>(base + '/search?query=' + q)]);
+          setContext(c); setHits(h);
+        })}>{tr('Search', 'Cerca')}</Button></div>
+      {context && <p>~{context.estimatedTokens} token · {context.truncated ? tr('truncated', 'ridotto') : tr('complete', 'completo')} · {context.files.length} files</p>}
+      {hits.map(h => <details key={h.path}><summary>{h.path}</summary><pre>{h.snippet}</pre></details>)}
+    </details>
+    <details><summary>{tr('Decision memory', 'Memoria delle decisioni')} · {notes.length}</summary>
+      {notes.map((n, i) => <p key={i}><strong>{n.topic} · {n.decision}</strong> — {n.reason}</p>)}
+      <form className="copilot-form" onSubmit={e => { e.preventDefault(); void perform(async () => {
+        await request(base + '/decisions', 'POST', { topic, decision, reason }); setTopic(''); setReason(''); await reload();
+      }); }}>
+        <label>{tr('Topic', 'Argomento')}<Input required maxLength={200} value={topic} onChange={e => setTopic(e.target.value)}/></label>
+        <select className="ui-input" aria-label="Decision" value={decision} onChange={e => setDecision(e.target.value)}>
+          {['open', 'accepted', 'rejected'].map(d => <option key={d}>{d}</option>)}</select>
+        <label>{tr('Reason', 'Motivo')}<Textarea required maxLength={4000} value={reason} onChange={e => setReason(e.target.value)}/></label>
+        <Button disabled={busy || !topic.trim() || !reason.trim()}>{tr('Remember decision', 'Memorizza decisione')}</Button>
+      </form>
+    </details>
+    {error && <p role="alert" className="alert error">{error}</p>}
+  </section>;
+}
+
+export function VersionHistory({ project, revision, busyWithAutopilot, italian, onRestored }: {
+  project: Project; revision: number; busyWithAutopilot: boolean; italian: boolean; onRestored: () => void;
+}) {
+  const tr = (en: string, it: string) => italian ? it : en;
+  const [versions, setVersions] = useState<{ revision: number; stage: string; savedAt: string }[]>([]);
+  const [snapshot, setSnapshot] = useState<Project | null>(null);
+  const [target, setTarget] = useState('');
+  const [file, setFile] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const base = '/projects/' + project.id + '/versions';
+  useEffect(() => {
+    let active = true;
+    setSnapshot(null); setTarget(''); setFile('');
+    void request<typeof versions>(base).then(v => { if (active) setVersions(v); })
+      .catch(e => { if (active) setError(String(e.message ?? e)); });
+    return () => { active = false; };
+  }, [base, revision]);
+  const choose = async (value: string) => {
+    setTarget(value); setSnapshot(null); setFile(''); setError('');
+    if (!value) return;
+    try { setSnapshot((await request<{ project: Project }>(base + '/' + value)).project); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Version unavailable.'); }
+  };
+  const restore = async () => {
+    if (!target || !window.confirm(tr('Restore this project version? The current version will be saved.', 'Ripristinare questa versione? La versione corrente verrà conservata.'))) return;
+    setBusy(true); setError('');
+    try { await request(base + '/' + target + '/restore', 'POST', { revision }); onRestored(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Restore failed.'); }
+    finally { setBusy(false); }
+  };
+  const paths = [...new Set([...(snapshot?.artifacts ?? []).map(a => a.path), ...project.artifacts.map(a => a.path)])].sort();
+  const before = file ? snapshot?.artifacts.find(a => a.path === file)?.content ?? '' : JSON.stringify(snapshot?.features ?? [], null, 2);
+  const after = file ? project.artifacts.find(a => a.path === file)?.content ?? '' : JSON.stringify(project.features, null, 2);
+  return <section className="ui-card panel"><h2>{tr('Version history', 'Cronologia versioni')}</h2>
+    <p>{tr('Compare saved project revisions and restore an earlier snapshot.', 'Confronta le revisioni salvate e ripristina una versione precedente.')}</p>
+    <select className="ui-input" aria-label="Project version" value={target} onChange={e => void choose(e.target.value)}>
+      <option value="">{tr('Select a version', 'Seleziona una versione')}</option>
+      {versions.map(v => <option key={v.revision} value={v.revision}>r{v.revision} · {v.stage} · {new Date(v.savedAt).toLocaleString()}</option>)}
+    </select>
+    {snapshot && <>
+      <select className="ui-input" aria-label="Compare file" value={file} onChange={e => setFile(e.target.value)}>
+        <option value="">{tr('Feature design', 'Disegno funzionalità')}</option>{paths.map(p => <option key={p}>{p}</option>)}
+      </select>
+      <details open><summary>{tr('Changes from snapshot to current', 'Modifiche dalla versione alla corrente')}</summary><pre>{comparison(before, after)}</pre></details>
+      <Button variant="secondary" disabled={busy || busyWithAutopilot} onClick={() => void restore()}>{tr('Restore version', 'Ripristina versione')}</Button>
+    </>}
+    {error && <p role="alert">{error}</p>}
+  </section>;
+}

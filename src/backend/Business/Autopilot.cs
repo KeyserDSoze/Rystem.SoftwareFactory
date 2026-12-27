@@ -4,16 +4,17 @@ namespace Factory.Business;
 
 public sealed record AutopilotSession(Guid ProjectId, string Status, int Repairs, int MaxRepairs,
     Guid? Lease, DateTimeOffset? LeaseUntil, string? Message, DateTimeOffset? StartedAt = null,
-    int MaxAiCalls = 100, bool AutoApproveDesign = true, bool AutoApproveScaffold = true);
+    int MaxAiCalls = 100, bool AutoApproveDesign = true, bool AutoApproveScaffold = true,
+    bool UseEditorial = false, bool AutoApplyEditorial = true);
 public sealed record AutopilotPlanStep(string Task, string[] Roles, int Rounds, int Calls);
 
-public sealed class Autopilot(IDocumentStore store, FactoryService factory, VerificationQueue queue)
+public sealed class Autopilot(IDocumentStore store, FactoryService factory, VerificationQueue queue, EditorialEngine? editorial = null)
 {
     public Task<Stored<AutopilotSession>?> Get(Guid id, CancellationToken ct) =>
         store.Get<AutopilotSession>("autopilot", id.ToString(), ct);
 
     public async Task<AutopilotSession> Start(Guid id, int maxRepairs, CancellationToken ct, int maxAiCalls = 100,
-        bool autoApproveDesign = true, bool autoApproveScaffold = true)
+        bool autoApproveDesign = true, bool autoApproveScaffold = true, bool useEditorial = false, bool autoApplyEditorial = true)
     {
         if (maxRepairs is < 0 or > 5) throw new DomainException("Choose between zero and five repairs.");
         if (maxAiCalls is < 1 or > 1000) throw new DomainException("Choose between one and 1000 AI calls.");
@@ -22,7 +23,7 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
         var current = await Get(id, ct);
         if (current?.Value.Status is "running" or "waiting") throw new DomainException("Autopilot is already active.");
         var session = new AutopilotSession(id, "running", 0, maxRepairs, null, null, null,
-            DateTimeOffset.UtcNow, maxAiCalls, autoApproveDesign, autoApproveScaffold);
+            DateTimeOffset.UtcNow, maxAiCalls, autoApproveDesign, autoApproveScaffold, useEditorial, autoApplyEditorial);
         await store.Save("autopilot", id.ToString(), session, current?.Revision ?? 0, ct);
         return session;
     }
@@ -64,6 +65,8 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
         var settings = (await factory.Settings(ct)).Value;
         var completed = (await store.List<AiCheckpoint>("ai-checkpoint", ct))
             .Count(x => x.Value.ProjectId == session.ProjectId && x.Value.CompletedAt >= session.StartedAt);
+        completed += (await store.List<EditorialRun>("editorial-run", ct)).Select(x => x.Value)
+            .Where(x => x.ProjectId == session.ProjectId && x.CreatedAt >= session.StartedAt).Sum(x => x.Calls);
         var required = tasks.Sum(task =>
         {
             var (roles, rounds) = SquadExecution.Plan(settings, task);
@@ -71,6 +74,32 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
         });
         if (completed + required > session.MaxAiCalls)
             throw new DomainException("The AI call budget was reached. Start a new session with a larger budget.");
+    }
+
+    private async Task<AutopilotSession> EditorialStep(AutopilotSession session, Stored<SoftwareProject> project,
+        string kind, CancellationToken ct)
+    {
+        if (editorial is null) throw new DomainException("The editorial engine is unavailable.");
+        var runs = await editorial.Runs(session.ProjectId, ct);
+        var run = runs.FirstOrDefault(x => x.Value.BaseRevision == project.Revision && x.Value.Kind == kind &&
+            x.Value.FeatureId is null && x.Value.PilotStartedAt == session.StartedAt && x.Value.Phase is not ("cancelled" or "applied"));
+        run ??= await editorial.Start(session.ProjectId, project.Revision, kind, null, ct, session.StartedAt);
+        if (run.Value.Phase == "awaiting-approval")
+        {
+            if (!session.AutoApplyEditorial)
+                return session with { Status = "waiting", Message = "Review and apply editorial run " + run.Value.Id + ", then resume." };
+            await editorial.Apply(run.Value.Id, run.Revision, ct);
+        }
+        else if (run.Value.Phase is "brainstorm" or "create" or "review" or "decide")
+        {
+            var completed = (await store.List<AiCheckpoint>("ai-checkpoint", ct))
+                .Count(x => x.Value.ProjectId == session.ProjectId && x.Value.CompletedAt >= session.StartedAt);
+            completed += runs.Where(x => x.Value.PilotStartedAt == session.StartedAt).Sum(x => x.Value.Calls);
+            if (completed >= session.MaxAiCalls) throw new DomainException("The AI call budget was reached. Start a new session with a larger budget.");
+            await editorial.Step(run.Value.Id, run.Revision, ct);
+        }
+        else throw new DomainException("The editorial run exhausted its rounds. Cancel it or adjust the editorial profile before retrying.");
+        return session;
     }
 
     public async Task Tick(CancellationToken ct)
@@ -88,7 +117,15 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
             {
                 var project = await factory.Project(session.ProjectId, ct);
                 var p = project.Value;
-                switch (p.Stage)
+                var editorialKind = p.Stage switch
+                {
+                    ProjectStage.Draft => "design", ProjectStage.DesignApproved => "scaffold",
+                    ProjectStage.ScriptApproved => "tests", ProjectStage.RedVerified => "code",
+                    ProjectStage.GreenVerified => "review", _ => null
+                };
+                if (session.UseEditorial && editorialKind is not null)
+                    next = await EditorialStep(claimed, project, editorialKind, ct);
+                else switch (p.Stage)
                 {
                     case ProjectStage.Draft:
                     case ProjectStage.DesignApproved:

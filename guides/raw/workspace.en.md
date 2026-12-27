@@ -28,6 +28,14 @@ Autopilot can pause for design and scaffold approval. Set the AI call and repair
 
 ![Copilot panel](../images/copilot-en.png)
 
+## Editorial workspace
+
+Start a stage from the project workflow or select a feature in the editorial workspace. Run steps to review the candidate, findings and director decision. Apply a passing candidate when you are ready. The version history compares files and restores earlier revisions.
+
+AI teams contains editorial profiles. Settings shows provider usage and optional model limits and prices. Context search and decision memory are available in the project workspace.
+
+![Editorial workspace](../images/editorial-en.png)
+
 ## Operating notes
 
 The verification worker must be running. Native verification requires a separately provisioned native worker. Keep access tokens private and use HTTPS for remote access.

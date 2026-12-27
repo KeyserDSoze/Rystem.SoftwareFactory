@@ -5,6 +5,8 @@ import { Input, Textarea } from './components/ui/input';
 import { Icon } from './components/icons';
 import { CopilotPanel, CopilotTools } from './components/CopilotPanel';
 import { TeamPlanner } from './components/TeamPlanner';
+import { EditorialSettings, EditorialWorkspace, VersionHistory } from './components/EditorialWorkspace';
+import { AiUsagePanel } from './components/AiUsage';
 import { actionsFor, type Stage } from './lib/stages';
 import { apiBase, normalizeApiBase, defaultSettings, download, request, tasks, type Autopilot, type PlanStep, type Feature, type Job, type Project, type Settings, type Stored, type Suite } from './lib/api';
 
@@ -121,6 +123,9 @@ export default function App() {
   const [maxAiCalls, setMaxAiCalls] = useState(100);
   const [autoDesign, setAutoDesign] = useState(true);
   const [autoScaffold, setAutoScaffold] = useState(true);
+  const [useEditorial, setUseEditorial] = useState(true);
+  const [autoEditorial, setAutoEditorial] = useState(true);
+  const [editorialSelection, setEditorialSelection] = useState('');
   const [plan, setPlan] = useState<PlanStep[]>([]);
   const [settings, setSettings] = useState<Stored<Settings>>({ value: structuredClone(defaultSettings), revision: 0 });
   const [connected, setConnected] = useState(false);
@@ -158,6 +163,7 @@ export default function App() {
   }, [load, perform]);
   useEffect(() => { localStorage.setItem('factory-language', lang); document.documentElement.lang = lang; }, [lang]);
   const openProject = (p: Stored<Project>) => {
+    setEditorialSelection('');
     setSelected(p); setView('projects'); setArtifactPath(''); setDesignEdit(null); setAutopilot(null);
     void perform(async () => {
       const [j, pilot] = await Promise.all([request<Job[]>(`/projects/${p.value.id}/jobs`),
@@ -179,6 +185,14 @@ export default function App() {
   const action = (kind: string) => {
     if (!selected) return;
     void perform(async () => {
+      if (kind === 'run') {
+        const stage = selected.value.stage;
+        const editorialKind = stage === 'Draft' ? 'design' : stage === 'DesignApproved' ? 'scaffold' :
+          stage === 'ScriptApproved' ? 'tests' : stage === 'RedVerified' ? 'code' : 'review';
+        const run = await request<Stored<import('./lib/api').EditorialRun>>(`/projects/${selected.value.id}/editorial`, 'POST',
+          { revision: selected.revision, kind: editorialKind, featureId: null });
+        setEditorialSelection(run.value.id); return;
+      }
       const updated = await request<Stored<Project>>(`/projects/${selected.value.id}/${kind}`, 'POST', { revision: selected.revision });
       if (kind === 'verify') { setNotice(t.verify); }
       else { setDesignEdit(null); setSelected(updated); setProjects(old => old.map(p => p.value.id === updated.value.id ? updated : p)); }
@@ -216,10 +230,11 @@ export default function App() {
   const toggleAutopilot = () => {
     if (!selected) return;
     const running = autopilot?.status === 'running' || autopilot?.status === 'waiting';
-    if (!running && !window.confirm('Start fully automatic mode? Design and scaffold will be approved automatically. AI calls and verification jobs may incur costs.')) return;
+    if (!running && !window.confirm('Start autopilot with the selected approval settings? AI calls and verification jobs may incur costs.')) return;
     void perform(async () => {
       const pilot = await request<Autopilot>(`/projects/${selected.value.id}/autopilot/${running ? 'stop' : 'start'}`,
-        'POST', running ? {} : { maxRepairs, maxAiCalls, autoApproveDesign: autoDesign, autoApproveScaffold: autoScaffold });
+        'POST', running ? {} : { maxRepairs, maxAiCalls, autoApproveDesign: autoDesign, autoApproveScaffold: autoScaffold,
+          useEditorial, autoApplyEditorial: autoEditorial });
       setAutopilot(pilot);
     });
   };
@@ -245,7 +260,7 @@ export default function App() {
     { key: 'quality' as const, icon: 'flask', label: t.quality }, { key: 'settings' as const, icon: 'settings', label: t.settings }];
   const project = selected?.value;
   const actionName = project ? actionsFor(project.stage)[0] : undefined;
-  const actionLabel = actionName === 'run' ? t.run : actionName === 'approve-design' ? t.approveDesign :
+  const actionLabel = actionName === 'run' ? (lang === 'it' ? 'Avvia fase editoriale' : 'Start editorial stage') : actionName === 'approve-design' ? t.approveDesign :
     actionName === 'approve-script' ? t.approveScript : t.verify;
 
   return <div className="app-shell">
@@ -301,6 +316,8 @@ export default function App() {
                 <label>{lang === 'it' ? 'Limite chiamate AI' : 'AI call limit'}<Input type="number" min={1} max={1000} value={maxAiCalls} onChange={e => setMaxAiCalls(Number(e.target.value))}/></label>
                 <label className="check-label"><input type="checkbox" checked={autoDesign} onChange={e => setAutoDesign(e.target.checked)}/>{lang === 'it' ? 'Approva progetto automaticamente' : 'Auto-approve design'}</label>
                 <label className="check-label"><input type="checkbox" checked={autoScaffold} onChange={e => setAutoScaffold(e.target.checked)}/>{lang === 'it' ? 'Approva struttura automaticamente' : 'Auto-approve scaffold'}</label>
+                <label className="check-label"><input type="checkbox" checked={useEditorial} onChange={e => setUseEditorial(e.target.checked)}/>{lang === 'it' ? 'Usa redazione' : 'Use editorial engine'}</label>
+                {useEditorial && <label className="check-label"><input type="checkbox" checked={autoEditorial} onChange={e => setAutoEditorial(e.target.checked)}/>{lang === 'it' ? 'Applica proposte editoriali' : 'Auto-apply editorial candidates'}</label>}
               </>}
               <Button variant="secondary" disabled={busy} onClick={toggleAutopilot}>
                 {autopilot?.status === 'running' || autopilot?.status === 'waiting' ? 'Stop automatic mode' : 'Start full autopilot'}
@@ -315,6 +332,10 @@ export default function App() {
             <details><summary>{lang === 'it' ? 'Checkpoint delle chiamate AI' : 'AI call checkpoints'} · {checkpoints.length}</summary>
               {checkpoints.map((c, i) => <p key={i}>{c.task} · {c.roleId} · {c.round} · r{c.projectRevision} · {new Date(c.completedAt).toLocaleString()}</p>)}</details>
           </Card>
+          <EditorialWorkspace project={project} revision={selected.revision} italian={lang === 'it'} running={autopilot?.status === 'running'} requestedRun={editorialSelection}
+            onApplied={() => refreshProject(project.id)}/>
+          <VersionHistory project={project} revision={selected.revision} italian={lang === 'it'}
+            busyWithAutopilot={autopilot?.status === 'running' || autopilot?.status === 'waiting'} onRestored={() => refreshProject(project.id)}/>
           {project.features.length > 0 && <Card className="panel"><h2>{t.features}</h2><FeatureTree items={project.features}/>
             {project.stage === 'DesignReady' && (designEdit === null
               ? <Button variant="secondary" onClick={() => setDesignEdit(JSON.stringify(project.features, null, 2))}>Edit design</Button>
@@ -362,6 +383,7 @@ export default function App() {
             <Button variant="secondary" size="sm" onClick={() => editSettings({ ...settings.value, roles: [...settings.value.roles, { id: '', instructions: '', task: 'analysis' }] })}>{t.add}</Button>
           </Card>
           <Card className="panel"><TeamPlanner value={settings.value} italian={lang === 'it'} onChange={editSettings}/></Card>
+          <EditorialSettings value={settings.value} italian={lang === 'it'} onChange={editSettings}/>
         </>}
         {view === 'settings' && <>
           <div className="page-heading"><div><div className="eyebrow">{t.workspace}</div><h1>{t.settings}</h1></div></div>
@@ -384,6 +406,9 @@ export default function App() {
               <label>Provider<select className="ui-input" value={i.provider ?? 'openai-compatible'} onChange={e => editSettings({ ...settings.value, integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, provider: e.target.value } : x) })}>
                 <option value="openai-compatible">OpenAI compatible</option><option value="azure-openai">Azure OpenAI</option><option value="github-models">GitHub Models</option></select></label>
               <label>API version (Azure)<Input value={i.apiVersion ?? ''} onChange={e => editSettings({ ...settings.value, integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, apiVersion: e.target.value } : x) })}/></label>
+              {(['maxInputTokens', 'maxOutputTokens', 'inputPricePerMillion', 'outputPricePerMillion'] as const).map(field => <label key={field}>{field}
+                <Input type="number" min={0} step="any" value={i[field] ?? ''} onChange={e => editSettings({ ...settings.value,
+                  integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, [field]: e.target.value === '' ? null : Number(e.target.value) } : x) })}/></label>)}
               <Button variant="ghost" size="sm" onClick={() => editSettings({ ...settings.value, integrations: settings.value.integrations.filter((_, k) => k !== index) })}>{t.remove}</Button>
             </div>)}
             <Button variant="secondary" size="sm" onClick={() => editSettings({ ...settings.value, integrations: [...settings.value.integrations, { id: '', baseUrl: 'https://api.openai.com/v1', model: '', secretId: '' }] })}><Icon name="plus" size={15}/>{t.add}</Button>
@@ -398,7 +423,9 @@ export default function App() {
               <PriorityInput label="Role AI priority" value={(r.targets ?? []).map(t => t.integrationId).join(', ')} onChange={text => editSettings({ ...settings.value, roles: settings.value.roles.map((x, k) => k === index ? { ...x, targets: text.split(',').map(s => s.trim()).filter(Boolean).map(integrationId => ({ integrationId })) } : x) })}/>
               <select aria-label="Role task" className="ui-input" value={r.task} onChange={e => editSettings({ ...settings.value, roles: settings.value.roles.map((x, k) => k === index ? { ...x, task: e.target.value } : x) })}>{tasks.map(x => <option key={x}>{x}</option>)}</select></div>)}
             <TeamPlanner value={settings.value} italian={lang === 'it'} onChange={editSettings}/>
+            <EditorialSettings value={settings.value} italian={lang === 'it'} onChange={editSettings}/>
           </Card>
+          <AiUsagePanel connected={connected} italian={lang === 'it'}/>
           <CopilotTools connected={connected} italian={lang === 'it'} onSaved={() => {
             void perform(async () => setSettings(await request<Stored<Settings>>('/settings')));
           }}/>

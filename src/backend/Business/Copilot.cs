@@ -7,7 +7,8 @@ public sealed record CopilotTool(string Id, string Scope, string Description, st
 public sealed record CopilotPreferences(string[] Disabled);
 public sealed record CopilotContext(string Page, Guid? ProjectId, string? ArtifactPath);
 public sealed record CopilotMessage(string Role, string Text, string[] Tools, Guid? ProposalId = null);
-public sealed record CopilotSession(Guid Id, string Page, Guid? ProjectId, CopilotMessage[] Messages, DateTimeOffset UpdatedAt);
+public sealed record CopilotSession(Guid Id, string Page, Guid? ProjectId, CopilotMessage[] Messages, DateTimeOffset UpdatedAt,
+    string? EarlierSummary = null);
 public sealed record CopilotProposal(Guid Id, Guid ProjectId, long BaseRevision, SoftwareProject Before,
     SoftwareProject After, string Description, string Status, long? AppliedRevision);
 public sealed record TeamProposal(Guid Id, long BaseRevision, FactorySettings Before, FactorySettings After,
@@ -19,8 +20,9 @@ public sealed record TeamProposalView(Guid Id, string Status, RoleProfile[] Befo
     SquadProfile[] BeforeSquads, SquadProfile[] AfterSquads);
 
 public sealed class Copilot(IDocumentStore store, FactoryService factory, VerificationQueue queue,
-    Autopilot autopilot, IAiRouter ai)
+    Autopilot autopilot, IAiRouter ai, EditorialEngine? editorial = null)
 {
+    private EditorialEngine Editorial => editorial ?? new(store, factory, ai);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public static readonly CopilotTool[] Tools =
     [
@@ -31,6 +33,13 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         new("read_artifact", "project", "Read one artifact from the selected project.", "{\"path\":\"src/...\"}"),
         new("verification_results", "quality", "Read verification jobs for the selected project.", "{}"),
         new("autopilot_status", "project", "Read the selected project's autopilot status.", "{}"),
+        new("search_project", "project", "Search project artifact paths and contents for relevant code or documentation.", "{\"query\":\"words\"}"),
+        new("list_files", "project", "List the paths of all project files.", "{}"),
+        new("feature_details", "project", "Read one feature and its acceptance criteria and flows.", "{\"id\":\"feature-slug\"}"),
+        new("compare_version", "project", "Compare a saved project revision with the current project.", "{\"revision\":1}"),
+        new("decision_memory", "project", "Read accepted and rejected project decisions and their reasons.", "{}"),
+        new("editorial_runs", "project", "Read editorial rounds, reviews and decisions for the selected project.", "{}"),
+        new("context_budget", "project", "Inspect the bounded project context and estimated token usage.", "{\"query\":\"words\"}"),
         new("team_plan", "settings", "Read configured roles, squads and task assignments without credentials.", "{}"),
         new("propose_design", "project", "Propose a replacement feature design for user review.", "{\"features\":[{\"id\":\"feature\",\"name\":\"Name\",\"description\":\"Requirements\",\"children\":[],\"acceptanceCriteria\":[\"Criterion\"],\"flows\":[{\"id\":\"flow\",\"description\":\"Scenario\",\"featureIds\":[\"feature\"],\"steps\":[\"Step\"],\"expected\":\"Result\"}]}]}", true),
         new("propose_approval", "project", "Propose approval of the current design or scaffold.", "{\"stage\":\"design|scaffold\"}", true),
@@ -81,8 +90,9 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         var p = await factory.Project(context.ProjectId.Value, ct);
         if (context.ArtifactPath is not null) Artifact.ValidatePath(context.ArtifactPath);
         var selected = p.Value.Artifacts.FirstOrDefault(a => a.Path == context.ArtifactPath);
-        return new { context.Page, projectId = p.Value.Id, p.Revision, p.Value.Name, p.Value.Brief,
-            p.Value.Stage, p.Value.Platforms, features = p.Value.Features,
+        var pack = await Editorial.Context(p.Value.Id, context.ArtifactPath, null, ct);
+        return new { context.Page, projectId = p.Value.Id, p.Revision, p.Value.Name,
+            p.Value.Stage, p.Value.Platforms, context = pack,
             selectedArtifact = selected is null ? null : new { selected.Path, content = Bounded(selected.Content) } };
     }
 
@@ -115,6 +125,33 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
                 return (Encode(await queue.ForProject(id!.Value, ct)), null);
             case "autopilot_status":
                 return (Encode((await autopilot.Get(id!.Value, ct))?.Value), null);
+            case "search_project":
+                return (Encode(await Editorial.Search(id!.Value, RequiredString(args, "query"), ct)), null);
+            case "list_files":
+                return (Encode((await factory.Project(id!.Value, ct)).Value.Artifacts.Select(a => a.Path)), null);
+            case "feature_details":
+                var featureId = RequiredString(args, "id");
+                var feature = Scaffold.Flatten((await factory.Project(id!.Value, ct)).Value.Features).FirstOrDefault(f => f.Id == featureId)
+                    ?? throw new DomainException("Feature not found.");
+                return (Encode(feature), null);
+            case "compare_version":
+                if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("revision", out var rev) || !rev.TryGetInt64(out var number) || number < 1)
+                    throw new DomainException("A saved revision is required.");
+                var previous = await factory.Version(id!.Value, number, ct);
+                var currentProject = (await factory.Project(id.Value, ct)).Value;
+                return (Encode(new { previous.Revision, previousStage = previous.Stage,
+                    currentStage = currentProject.Stage, previousFeatures = previous.Project.Features, currentProject.Features,
+                    changedPaths = previous.Project.Artifacts.Concat(currentProject.Artifacts).Select(a => a.Path).Distinct()
+                        .Where(path => previous.Project.Artifacts.FirstOrDefault(a => a.Path == path)?.Content !=
+                            currentProject.Artifacts.FirstOrDefault(a => a.Path == path)?.Content) }), null);
+            case "decision_memory":
+                return (Encode(await Editorial.Memory(id!.Value, ct)), null);
+            case "editorial_runs":
+                return (Encode((await Editorial.Runs(id!.Value, ct)).Select(r => new { r.Value.Id, r.Value.Kind,
+                    r.Value.FeatureId, r.Value.Phase, r.Value.Round, r.Value.Calls, r.Value.Versions })), null);
+            case "context_budget":
+                var query = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("query", out var q) && q.ValueKind == JsonValueKind.String ? q.GetString() : null;
+                return (Encode(await Editorial.Context(id!.Value, query, null, ct)), null);
             case "project_summary":
             case "project_flows":
             case "read_artifact":
@@ -166,8 +203,18 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         var settings = (await factory.Settings(ct)).Value;
         if (!settings.Routes.TryGetValue("copilot", out var route) || route.Length == 0)
             settings = settings with { Routes = new(settings.Routes) { ["copilot"] = settings.Routes.GetValueOrDefault("analysis") ?? [] } };
-        var history = (prior?.Value.Messages ?? []).TakeLast(12).ToList();
-        history.Add(new("user", message.Trim(), []));
+        var all = (prior?.Value.Messages ?? []).ToList();
+        all.Add(new("user", message.Trim(), []));
+        var earlier = prior?.Value.EarlierSummary ?? "";
+        if (all.Count > 100)
+        {
+            earlier = Bounded(earlier + "\n" + string.Join("\n", all.Take(all.Count - 100)
+                .Select(m => m.Role + ": " + Bounded(m.Text, 400))), 6000);
+            all = all.TakeLast(100).ToList();
+        }
+        var summary = Bounded(earlier + "\n" + string.Join("\n", all.SkipLast(12)
+            .Select(m => m.Role + ": " + Bounded(m.Text, 400))), 6000);
+        var history = all.TakeLast(12).Select(m => m with { Text = Bounded(m.Text, 3000) }).ToList();
         var used = new List<string>();
         var exchanges = new List<object>();
         string answer = "";
@@ -181,8 +228,10 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
             """;
         for (var round = 0; round < 6; round++)
         {
-            var input = Bounded(Encode(new { pageContext, conversation = history, tools = preferred,
-                directory = enabled.Select(t => new { t.Id, t.Scope }), exchanges }), 100000);
+            var input = Encode(new { pageContext = Bounded(Encode(pageContext), 45000), conversation = history,
+                earlierSummary = summary, tools = preferred, directory = enabled.Select(t => new { t.Id, t.Scope }),
+                exchanges = exchanges.TakeLast(3) });
+            if (input.Length > 120000) throw new DomainException("Copilot context is too large. Start a new conversation or narrow the request.");
             var raw = await new SquadExecution(store, ai).RunInteractive(settings, "copilot", instruction, input, ct);
             if (raw.Length > 180000) throw new DomainException("Copilot response exceeded the limit.");
             var clean = raw.Trim();
@@ -216,15 +265,15 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
             {
                 var result = await Execute(tool, args, context, ct);
                 if (result.Proposal is not null) { proposal = result.Proposal; answer = result.Text + ". Review the proposal before applying it."; break; }
-                exchanges.Add(new { tool = name, result = Bounded(result.Text) });
+                exchanges.Add(new { tool = name, result = Bounded(result.Text, 5000) });
             }
             catch (Exception ex) when (ex is DomainException or JsonException or InvalidOperationException)
             { exchanges.Add(new { tool = name, error = "Invalid arguments or unavailable operation." }); }
         }
         if (string.IsNullOrWhiteSpace(answer)) answer = "The tool limit was reached. Refine the request and try again.";
-        history.Add(new("assistant", Bounded(answer, 16000), [.. used], proposal));
+        all.Add(new("assistant", Bounded(answer, 16000), [.. used], proposal));
         var session = new CopilotSession(prior?.Value.Id ?? Guid.NewGuid(), context.Page, context.ProjectId,
-            [.. history], DateTimeOffset.UtcNow);
+            [.. all], DateTimeOffset.UtcNow, earlier);
         return new(session, await store.Save("copilot-session", session.Id.ToString(), session, prior?.Revision ?? 0, ct));
     }
 

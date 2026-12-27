@@ -24,3 +24,7 @@ AI teams lets you define roles, assign ordered model targets and group roles by 
 The project workspace shows the execution plan and completed checkpoints. Autopilot can pause for design and scaffold approval, cap AI calls and limit repair attempts. Verification still requires the separate worker. A stopped or failed session can resume with its existing limits. The call budget counts completed checkpoints for the project since the session started; provider attempts and failed calls are not billed or counted by this limit.
 
 The UI and workflows are adapted for software generation. They do not import the GhostWriterFramework application or reproduce its UI pixel for pixel.
+
+## Project tools
+
+For a selected project, Copilot can search files, list paths, inspect a feature, compare a saved revision, read decision memory and inspect editorial runs and context estimates. Conversations retain recent messages and a bounded summary of older messages.

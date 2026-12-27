@@ -13,6 +13,9 @@ public interface IDocumentStore
 
 public sealed class ConcurrencyException() : Exception("The document changed. Reload and retry.") { }
 
+public sealed record AiUsage(Guid Id, string Task, string IntegrationId, string Model, string Status,
+    DateTimeOffset At, long DurationMs, int EstimatedInputTokens, int? InputTokens, int? OutputTokens, double? EstimatedCostUsd);
+
 public interface IAiRouter
 {
     Task<string> Complete(FactorySettings settings, string task, string instruction, string input, CancellationToken ct);

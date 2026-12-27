@@ -13,3 +13,7 @@ Le guide illustrate sono disponibili in [inglese](guides/dist/workspace.en.pdf) 
 Il Copilot usa strumenti contestuali e propone modifiche da approvare. Le squadre AI hanno ruoli, modelli e cicli configurabili. L’autopilot mostra il piano e i checkpoint e può fermarsi alle approvazioni.
 
 Le istruzioni per pubblicare la UI su GitHub Pages sono in [GitHub Pages](docs/pages.md). API e worker devono essere ospitati separatamente. Per i dettagli operativi consulta [Copilot e squadre](docs/copilot.md).
+
+## Redazione e versioni
+
+La redazione conserva proposte, valutazioni e decisioni per ogni ciclo. Puoi configurare le squadre, confrontare e ripristinare revisioni, cercare file e consultare l’utilizzo AI. L’autopilot mantiene le verifiche rosso e verde. Consulta [Redazione](docs/editorial.md) e [Utilizzo AI](docs/ai-usage.md).

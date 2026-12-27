@@ -33,6 +33,10 @@ The workspace includes a contextual Copilot, configurable AI squads and an Autop
 
 The [GitHub Pages workflow](docs/pages.md) builds the static frontend on every push to main. Enable Pages and the deployment variable to publish. The API and workers run separately.
 
+## Editorial workflow
+
+The guided workspace and Autopilot support persistent editorial runs with configurable creators, reviewers and directors. Inspect candidates, decisions, context, version history and AI usage in the workspace. See the [editorial engine](docs/editorial.md), [AI usage](docs/ai-usage.md) and [GhostWriter comparison](docs/parity.md).
+
 ## Development
 
 Install .NET SDK 11.0.101, Node.js 24 and Python 3.
