@@ -1,3 +1,60 @@
 # Rystem Software Factory
 
-Software Factory is a DDD and TDD workspace for designing and generating software. The initial implementation is being prepared in the foundation branch.
+Software Factory turns a software brief into a feature hierarchy, a project scaffold, tests and implementation artifacts. Software suites group related projects. An AI router assigns ordered model targets to tasks and individual roles.
+
+## Getting started
+
+Install Docker with Compose and Python 3. Then run
+
+```bash
+./scripts/start.sh
+```
+
+Open http://127.0.0.1:5173 or the port configured in .env. The script creates .env with random local credentials on first use. Enter FACTORY_ADMIN_TOKEN in Settings → Connection. Configure an AI integration and route each task to an integration ID. The default OpenAI-compatible endpoint is https://api.openai.com/v1. Set FACTORY_OPENAI_KEY in .env and recreate the API after changing server credentials.
+
+To verify generated projects, install Docker on a trusted worker host. Set FACTORY_URL to the API's HTTPS address or its loopback address, and FACTORY_RUNNER_TOKEN to the distinct token from .env. Run `./scripts/start-runner.sh`. The worker builds its image and polls the verification queue. Only the worker invokes Docker for generated code. The current isolated worker supports .NET and React projects.
+
+## Workflow
+
+1. Create a project or group projects into a software suite.
+2. Run autopilot to brainstorm and refine features, acceptance criteria and test flows. Review or edit the design before approval.
+3. Approve the generated scaffold and specifications.
+4. Generate tests, queue a red verification and inspect its evidence.
+5. Generate code after red verification, queue green verification and review the result. Failed verifications can be repaired with AI and rerun.
+6. Download the project archive. The archive contains the current files and test evidence.
+
+For unattended operation, select **Start full autopilot** and set the repair limit. This mode approves the design and scaffold automatically, queues verification, and retries failed steps up to the limit. The verification worker must be running. Stop takes effect after the current step.
+
+AI output requires review. A passing test run covers only the tests that actually ran. Native iOS, Android, Unreal and Blender profiles are available for planning and scaffolding. Their execution adapters remain to be implemented.
+
+## Development
+
+Install .NET SDK 11.0.101, Node.js 24 and Python 3.
+
+```bash
+dotnet test Rystem.SoftwareFactory.slnx
+npm ci --prefix src/frontend
+npm ci --prefix tests/frontend
+npm run build --prefix src/frontend
+npm test --prefix src/frontend
+cd tests/frontend
+npx playwright install chromium
+PW_DISABLE_TS_ESM=1 npx playwright test
+```
+
+Use `Storage__UseMemory=true`, `Security__AdminToken` and a local API URL on port 8080 for a standalone development API. PostgreSQL is the default for deployed environments.
+
+## Documentation
+
+- [Architecture](docs/architecture.md)
+- [Operations and settings](docs/operations.md)
+- [Platform support](docs/platforms.md)
+- [Test flows](docs/test-flows.md)
+- [Guides](guides/README.md)
+- [Quality reports](reports/README.md)
+- [Architecture decisions](adr/001-architecture.md)
+- [Specifications](specs/001-factory-foundation/spec.md)
+
+## Security
+
+The API requires an administrator token. The runner uses a separate token. Keep .env private and use HTTPS outside loopback. Configure Cloudflare Access or equivalent identity protection before exposing a tunnel. Generated code is untrusted. Run the worker on a dedicated, patched host with a restricted Docker daemon and no production credentials.

@@ -1,0 +1,23 @@
+# Software Factory — Workspace guide
+
+## Open the workspace
+
+The Projects page shows the current projects and the autopilot stages. Select **New project** to enter a name, brief, platforms and an optional suite.
+
+![Projects workspace](../images/projects-en.png)
+
+## Connect and configure AI
+
+Open Settings and enter the administrator token supplied by your operator. Add an integration with its endpoint, model and secret ID. Enter integration IDs in priority order for each task. A role can override its task's AI route.
+
+![Settings and AI routing](../images/settings-en.png)
+
+## Design and build
+
+Open a project and run autopilot. Review the features, acceptance criteria and test flows. Edit the design when needed, then approve it. Review and approve the scaffold before generating tests.
+
+Queue verification at the red and green stages. Refresh the project to see the worker's result. A failed verification can be repaired and rerun. Download the archive to inspect generated files and evidence.
+
+## Operating notes
+
+The verification worker must be running. Native platform execution is currently unavailable. Keep access tokens private and use HTTPS for remote access.

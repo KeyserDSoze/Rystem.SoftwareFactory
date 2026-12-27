@@ -1,0 +1,170 @@
+using Factory.Business;
+using Factory.Domains;
+using Factory.Infrastructures;
+using Npgsql;
+using OpenTelemetry;
+using OpenTelemetry.Logs;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Serialization;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Logging.ClearProviders();
+builder.Logging.AddJsonConsole();
+if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
+{
+    builder.Services.AddOpenTelemetry()
+        .ConfigureResource(r => r.AddService("software-factory-api"))
+        .WithTracing(t => t.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddOtlpExporter())
+        .WithMetrics(m => m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddOtlpExporter());
+    builder.Logging.AddOpenTelemetry(o =>
+    {
+        o.IncludeFormattedMessage = true;
+        o.IncludeScopes = true;
+        o.AddOtlpExporter();
+    });
+}
+var adminToken = builder.Configuration["Security:AdminToken"];
+var runnerToken = builder.Configuration["Security:RunnerToken"];
+if (string.IsNullOrWhiteSpace(adminToken) || adminToken.Length < 24)
+    throw new InvalidOperationException("Set Security__AdminToken to a secret of at least 24 characters.");
+if (!string.IsNullOrEmpty(runnerToken) && (runnerToken.Length < 24 || runnerToken == adminToken))
+    throw new InvalidOperationException("Use a distinct runner token of at least 24 characters.");
+
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddHttpClient("ai", c => c.Timeout = TimeSpan.FromSeconds(90))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient("replicas", c => c.Timeout = TimeSpan.FromSeconds(60));
+builder.Services.AddScoped<IAiRouter, AiRouter>();
+builder.Services.AddScoped<ISettingsReplica, SettingsReplica>();
+builder.Services.AddScoped<FactoryService>();
+builder.Services.AddScoped<VerificationQueue>();
+builder.Services.AddScoped<Autopilot>();
+builder.Services.AddHostedService<Factory.Applications.AutopilotWorker>();
+var memory = builder.Configuration.GetValue<bool>("Storage:UseMemory");
+if (memory)
+    builder.Services.AddSingleton<IDocumentStore, MemoryDocumentStore>();
+else
+{
+    var connection = builder.Configuration.GetConnectionString("Factory")
+        ?? throw new InvalidOperationException("Configure ConnectionStrings__Factory.");
+    builder.Services.AddSingleton(NpgsqlDataSource.Create(connection));
+    builder.Services.AddSingleton<PostgresDocumentStore>();
+    builder.Services.AddSingleton<IDocumentStore>(sp => sp.GetRequiredService<PostgresDocumentStore>());
+}
+
+var app = builder.Build();
+if (!memory) await app.Services.GetRequiredService<PostgresDocumentStore>().Initialize(CancellationToken.None);
+
+static bool Matches(string? supplied, string? expected)
+{
+    if (string.IsNullOrEmpty(expected) || supplied is null) return false;
+    return CryptographicOperations.FixedTimeEquals(
+        SHA256.HashData(Encoding.UTF8.GetBytes(supplied)),
+        SHA256.HashData(Encoding.UTF8.GetBytes(expected)));
+}
+
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path != "/health")
+    {
+        var token = context.Request.Headers.Authorization.ToString();
+        var expected = context.Request.Path.StartsWithSegments("/api/runner") ? runnerToken : adminToken;
+        if (!token.StartsWith("Bearer ", StringComparison.Ordinal) || !Matches(token[7..], expected))
+        {
+            context.Response.StatusCode = 401;
+            return;
+        }
+    }
+    try { await next(context); }
+    catch (Exception ex) when (ex is DomainException or ConcurrencyException or KeyNotFoundException or ExternalServiceException or HttpRequestException)
+    {
+        context.Response.StatusCode = ex switch
+        {
+            ConcurrencyException => 409,
+            KeyNotFoundException => 404,
+            ExternalServiceException or HttpRequestException => 503,
+            _ => 400
+        };
+        var message = ex is HttpRequestException ? "External service unavailable." : ex.Message;
+        await context.Response.WriteAsJsonAsync(new { error = message });
+    }
+});
+
+app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+var api = app.MapGroup("/api");
+api.MapGet("/suites", (FactoryService s, CancellationToken ct) => s.Suites(ct));
+api.MapPost("/suites", (NameRequest r, FactoryService s, CancellationToken ct) => s.CreateSuite(r.Name, ct));
+api.MapGet("/projects", (FactoryService s, CancellationToken ct) => s.Projects(ct));
+api.MapPost("/projects", (CreateProject r, FactoryService s, CancellationToken ct) => s.Create(r.Name, r.Brief, r.SuiteId, r.Platforms, ct));
+api.MapGet("/projects/{id:guid}", (Guid id, FactoryService s, CancellationToken ct) => s.Project(id, ct));
+api.MapPost("/projects/{id:guid}/design", (Guid id, DesignRequest r, FactoryService s, CancellationToken ct) =>
+    s.Change(id, r.Revision, p => p.SetDesign(r.Features), ct));
+api.MapPost("/projects/{id:guid}/approve-design", (Guid id, RevisionRequest r, FactoryService s, CancellationToken ct) =>
+    s.Change(id, r.Revision, p => p.ApproveDesign(), ct));
+api.MapPost("/projects/{id:guid}/approve-script", (Guid id, RevisionRequest r, FactoryService s, CancellationToken ct) =>
+    s.Change(id, r.Revision, p => p.ApproveScript(), ct));
+api.MapPost("/projects/{id:guid}/advance", (Guid id, RevisionRequest r, FactoryService s, CancellationToken ct) => s.Advance(id, r.Revision, ct));
+api.MapGet("/projects/{id:guid}/autopilot", async (Guid id, Autopilot pilot, CancellationToken ct) =>
+{
+    var session = await pilot.Get(id, ct);
+    return session is null ? Results.NoContent() : Results.Ok(session.Value);
+});
+api.MapPost("/projects/{id:guid}/autopilot/start", (Guid id, AutopilotStart r, Autopilot pilot, CancellationToken ct) => pilot.Start(id, r.MaxRepairs, ct));
+api.MapPost("/projects/{id:guid}/autopilot/stop", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Stop(id, ct));
+api.MapPost("/projects/{id:guid}/repair", (Guid id, RevisionRequest r, FactoryService s, CancellationToken ct) => s.Repair(id, r.Revision, ct));
+api.MapPost("/projects/{id:guid}/run", async (Guid id, RevisionRequest r, FactoryService s, CancellationToken ct) =>
+{
+    var current = await s.Project(id, ct);
+    if (current.Revision != r.Revision) throw new ConcurrencyException();
+    for (var i = 0; i < 6 && current.Value.Stage is ProjectStage.Draft or ProjectStage.DesignApproved or
+        ProjectStage.ScriptApproved or ProjectStage.RedVerified or ProjectStage.GreenVerified; i++)
+        current = await s.Advance(id, current.Revision, ct);
+    return current;
+});
+api.MapGet("/projects/{id:guid}/archive", async (Guid id, FactoryService s, CancellationToken ct) =>
+{
+    var project = (await s.Project(id, ct)).Value;
+    if (project.Stage == ProjectStage.Draft) throw new DomainException("No project artifacts yet.");
+    return Results.File(FactoryService.Archive(project), "application/zip", $"factory-{id}.zip");
+});
+api.MapPost("/projects/{id:guid}/verify", (Guid id, RevisionRequest r, VerificationQueue q, CancellationToken ct) => q.Enqueue(id, r.Revision, ct));
+api.MapGet("/projects/{id:guid}/jobs", (Guid id, VerificationQueue q, CancellationToken ct) => q.ForProject(id, ct));
+api.MapGet("/settings", (FactoryService s, CancellationToken ct) => s.Settings(ct));
+api.MapPut("/settings", (SettingsRequest r, FactoryService s, CancellationToken ct) => s.SaveSettings(r.Value, r.Revision, ct));
+api.MapPost("/settings/{provider}/export", async (string provider, ReplicaRequest r, FactoryService s, CancellationToken ct) =>
+{
+    await s.ExportSettings(provider, r.Target, ct);
+    return Results.NoContent();
+});
+api.MapPost("/settings/{provider}/import", (string provider, ReplicaImport r, FactoryService s, CancellationToken ct) =>
+    s.ImportSettings(provider, r.Target, r.Revision, ct));
+
+var runner = api.MapGroup("/runner/jobs");
+runner.MapPost("/claim", async (VerificationQueue q, CancellationToken ct) =>
+{
+    var job = await q.Claim(ct);
+    return job is null ? Results.NoContent() : Results.Ok(job);
+});
+runner.MapGet("/{id:guid}/archive", async (Guid id, Guid lease, VerificationQueue q, CancellationToken ct) =>
+    Results.File(await q.Archive(id, lease, ct), "application/zip"));
+runner.MapPost("/{id:guid}/complete", async (Guid id, CompletionRequest r, VerificationQueue q, CancellationToken ct) =>
+{
+    await q.Complete(id, r.Lease, r.ExpectedFailure, r.Passed, r.Summary, ct);
+    return Results.NoContent();
+});
+app.Run();
+
+public sealed record NameRequest(string Name);
+public sealed record CreateProject(string Name, string Brief, Guid? SuiteId, string[]? Platforms);
+public sealed record RevisionRequest(long Revision);
+public sealed record DesignRequest(long Revision, Feature[] Features);
+public sealed record SettingsRequest(long Revision, FactorySettings Value);
+public sealed record ReplicaRequest(string Target);
+public sealed record ReplicaImport(string Target, long Revision);
+public sealed record CompletionRequest(Guid Lease, bool ExpectedFailure, bool Passed, string Summary);
+
+public sealed record AutopilotStart(int MaxRepairs);

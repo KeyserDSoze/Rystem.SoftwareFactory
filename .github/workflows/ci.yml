@@ -1,0 +1,44 @@
+name: Verify Software Factory
+env:
+  PW_DISABLE_TS_ESM: "1"
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet build Rystem.SoftwareFactory.slnx
+      - run: dotnet test Rystem.SoftwareFactory.slnx --no-build --logger "trx;LogFileName=backend.trx"
+      - run: python3 tests/integration/smoke.py
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            src/frontend/package-lock.json
+            tests/frontend/package-lock.json
+      - run: npm ci --prefix src/frontend
+      - run: npm ci --prefix tests/frontend
+      - run: npm run build --prefix src/frontend
+      - run: npm test --prefix src/frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: tests/frontend
+      - run: npx playwright test
+        working-directory: tests/frontend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-results
+          path: tests/frontend/test-results
+          if-no-files-found: ignore
