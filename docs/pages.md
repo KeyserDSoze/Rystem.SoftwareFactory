@@ -11,3 +11,5 @@ GitHub Pages hosts the static frontend only. Run the API, database and verificat
 The workflow builds and uploads the Pages artifact on each push to `main`. Deployment is skipped until enabled or manually requested. The default base path is the repository name. Set `FACTORY_PAGES_BASE` to a slash-delimited path such as `/` for a custom domain.
 
 If the API is behind Cloudflare Access, configure its cross-origin and authentication policies for the Pages origin. Browser access must be verified against the actual deployment.
+
+The [local installation portal](https://keyserdsoze.github.io/Rystem.SoftwareFactory/install.html) detects the platform and links to the latest local-client release. The release workflow publishes the archives and SHA256SUMS from main. Pages can connect to a local API only after explicit CORS opt-in and browser permission where required.

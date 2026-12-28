@@ -17,3 +17,7 @@ Le istruzioni per pubblicare la UI su GitHub Pages sono in [GitHub Pages](docs/p
 ## Redazione e versioni
 
 La redazione conserva proposte, valutazioni e decisioni per ogni ciclo. Puoi configurare le squadre, confrontare e ripristinare revisioni, cercare file e consultare l’utilizzo AI. L’autopilot mantiene le verifiche rosso e verde. Consulta [Redazione](docs/editorial.md) e [Utilizzo AI](docs/ai-usage.md).
+
+## Installazione locale
+
+Installa il client per Windows, macOS o Linux dal [portale di download](https://keyserdsoze.github.io/Rystem.SoftwareFactory/install.html). Consulta [Software Factory Local](docs/local-client.it.md) per avvio, sicurezza e aggiornamenti.

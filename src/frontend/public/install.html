@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Install Software Factory</title>
+  <style>
+    :root{font:16px/1.6 system-ui,sans-serif;color:#25243a;background:#f6f5fc}
+    body{max-width:780px;margin:5vh auto;padding:20px} main{background:white;border:1px solid #dedcec;border-radius:20px;padding:clamp(20px,5vw,44px)}
+    h1,h2{line-height:1.2;color:#332878} a{color:#4935ad} select,button,.download{font:inherit;border:1px solid #bdb8db;border-radius:9px;padding:10px 15px}
+    .download{display:inline-block;background:#4935ad;color:white;text-decoration:none;margin:12px 0}
+    pre{background:#f0eef9;border-radius:8px;padding:12px;overflow:auto} small{color:#59566e} .choices{display:flex;gap:12px;flex-wrap:wrap}
+  </style>
+</head>
+<body>
+<main>
+  <a href="./">← Software Factory</a>
+  <p><button id="language" type="button">Italiano</button></p>
+  <h1 id="title">Install Software Factory locally</h1>
+  <p id="intro">Run the workspace, API, database and managed verification worker on your computer.</p>
+  <div class="choices">
+    <label><span id="os-label">Operating system</span><br>
+      <select id="os"><option value="win">Windows</option><option value="osx">macOS</option><option value="linux">Linux</option></select>
+    </label>
+    <label><span id="arch-label">Architecture</span><br>
+      <select id="arch"><option value="x64">x64</option><option value="arm64">ARM64</option></select>
+    </label>
+  </div>
+  <p><a class="download" id="download" hidden>Download</a></p>
+  <p id="release" role="status">Checking releases…</p>
+  <p><a id="all" href="https://github.com/KeyserDSoze/Rystem.SoftwareFactory/releases">All releases and checksums</a></p>
+  <h2 id="steps-title">Installation</h2>
+  <ol id="steps"></ol>
+  <pre id="command"></pre>
+  <p id="note">Docker with Compose must be installed and running. The first startup downloads and builds container images. Verify the SHA256 checksum in the release before installing.</p>
+  <p id="privacy"><small>The installer registers a per-user login startup. Add <code>--allow-pages</code> to permit this GitHub Pages origin to connect to the local API. The local workspace works without Pages.</small></p>
+</main>
+<script src="./install.js" defer></script>
+</body>
+</html>

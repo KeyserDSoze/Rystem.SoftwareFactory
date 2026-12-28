@@ -16,3 +16,4 @@
 guides/dist/*.html
 !guides/dist/*.pdf
 *.tsbuildinfo
+artifacts/

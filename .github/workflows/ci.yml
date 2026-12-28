@@ -18,6 +18,10 @@ jobs:
       - run: dotnet test Rystem.SoftwareFactory.slnx --no-build --logger "trx;LogFileName=backend.trx"
       - run: python3 tests/integration/smoke.py
       - run: python3 -m unittest discover -s tests/native -v
+      - name: Local supervisor lifecycle
+        run: |
+          dotnet build src/local-client/Factory.Local.csproj -c Release
+          FACTORY_LOCAL_TEST_CLIENT="$PWD/src/local-client/bin/Release/net11.0" python3 -m unittest discover -s tests/local-client -v
   frontend:
     runs-on: ubuntu-latest
     steps:

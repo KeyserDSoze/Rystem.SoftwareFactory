@@ -1,0 +1,64 @@
+name: Release local clients
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: factory-local-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [win-x64, win-arm64, osx-x64, osx-arm64, linux-x64, linux-arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Publish self-contained client
+        run: dotnet publish src/local-client/Factory.Local.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o "$RUNNER_TEMP/client"
+      - name: Package stack and client
+        run: python3 scripts/package-local.py --rid "${{ matrix.rid }}" --version "1.0.${{ github.run_number }}" --client "$RUNNER_TEMP/client" --output "$RUNNER_TEMP/packages"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-${{ matrix.rid }}
+          path: ${{ runner.temp }}/packages/*.zip
+          compression-level: 0
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: local-*
+          merge-multiple: true
+          path: packages
+      - name: Publish release and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: factory-local-v1.0.${{ github.run_number }}
+        run: |
+          cd packages
+          sha256sum *.zip > SHA256SUMS
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" ./*.zip SHA256SUMS --clobber
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Software Factory Local 1.0.${{ github.run_number }}" \
+              --notes "Per-user local clients. Verify SHA256SUMS before installing. Docker Compose is required. See install.html and docs/local-client.md." \
+              ./*.zip SHA256SUMS
+          fi

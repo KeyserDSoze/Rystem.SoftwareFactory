@@ -286,6 +286,7 @@ export default function App() {
             <Button onClick={() => openModal('project')}><Icon name="plus" size={18}/>{t.newProject}</Button></div>
           <section className="hero"><div className="hero-copy"><div className="hero-tag"><Icon name="spark" size={15}/> AUTOPILOT</div>
             <h2>{t.hero}</h2><p>{t.intro}</p><Pipeline labels={[t.design, t.script, t.build]}/></div><HeroArt/></section>
+          <p><a href={import.meta.env.BASE_URL + 'install.html'}>{lang === 'it' ? 'Installa Software Factory sul PC' : 'Install Software Factory on this computer'} →</a></p>
           <div className="section-heading"><div><div className="eyebrow">{t.workspace}</div><h2>{t.portfolio}</h2></div>
             <span className="count">{projects.length}</span></div>
           {projects.length === 0 ? <Card className="empty"><div className="empty-icon"><Icon name="folder" size={27}/></div>

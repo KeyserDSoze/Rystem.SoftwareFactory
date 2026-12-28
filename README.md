@@ -69,3 +69,7 @@ Use `Storage__UseMemory=true`, `Security__AdminToken` and a local API URL on por
 ## Security
 
 The API requires an administrator token. The runner uses a separate token. Keep .env private and use HTTPS outside loopback. Configure Cloudflare Access or equivalent identity protection before exposing a tunnel. Generated code is untrusted. Run the worker on a dedicated, patched host with a restricted Docker daemon and no production credentials.
+
+## Local installation
+
+Install the per-user Windows, macOS or Linux client from the [download portal](https://keyserdsoze.github.io/Rystem.SoftwareFactory/install.html). See [Software Factory Local](docs/local-client.md) for startup, security and updates.

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Factory.Local</AssemblyName>
+    <RootNamespace>Factory.Local</RootNamespace>
+  </PropertyGroup>
+</Project>

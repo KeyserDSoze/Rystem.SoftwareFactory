@@ -7,5 +7,6 @@
     <ProjectReference Include="../../src/backend/Domains/Domains.csproj" />
     <ProjectReference Include="../../src/backend/Business/Business.csproj" />
     <ProjectReference Include="../../src/backend/Infrastructures/Infrastructures.csproj" />
+    <ProjectReference Include="../../src/local-client/Factory.Local.csproj" />
   </ItemGroup>
 </Project>
