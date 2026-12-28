@@ -20,7 +20,8 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOIN
 {
     builder.Services.AddOpenTelemetry()
         .ConfigureResource(r => r.AddService("software-factory-api"))
-        .WithTracing(t => t.AddAspNetCoreInstrumentation(o => o.Filter = ctx => !ctx.Request.Path.StartsWithSegments("/api/oauth")).AddHttpClientInstrumentation().AddOtlpExporter())
+        .WithTracing(t => t.AddAspNetCoreInstrumentation(o => o.Filter = ctx => !ctx.Request.Path.StartsWithSegments("/api/oauth"))
+            .AddHttpClientInstrumentation(o => o.FilterHttpRequestMessage = r => !r.Options.TryGetValue(ResearchPageTransport.PrivateRequest, out _)).AddOtlpExporter())
         .WithMetrics(m => m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddOtlpExporter());
     builder.Logging.AddOpenTelemetry(o =>
     {
@@ -63,6 +64,10 @@ builder.Services.AddScoped<Copilot>();
 builder.Services.AddScoped<McpGateway>();
 builder.Services.AddScoped<ResearchWorkspace>();
 builder.Services.AddScoped<IResearchSearch, BraveResearchSearch>();
+builder.Services.AddSingleton<ResearchPagePolicy>();
+builder.Services.AddScoped<IResearchPageReader, ResearchPageReader>();
+builder.Services.AddHttpClient("research-page", c => c.Timeout = TimeSpan.FromSeconds(15)).RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(sp => ResearchPageTransport.Create(sp.GetRequiredService<ResearchPagePolicy>()));
 builder.Services.AddHttpClient("research-search", c => c.Timeout = TimeSpan.FromSeconds(20)).RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<ProjectMerges>();
@@ -281,6 +286,8 @@ api.MapPost("/editorial/{id:guid}/research/resolve", async (Guid id, ResolveRese
 });
 api.MapPost("/projects/{id:guid}/research/search", (Guid id, ResearchSearchRequest r, ResearchWorkspace w, CancellationToken ct) =>
     w.Discover(id, r.Query, ct));
+api.MapPost("/projects/{id:guid}/research/read-page", (Guid id, ResearchPageRequest r, ResearchWorkspace w, CancellationToken ct) =>
+    w.ReadPage(id, r.Url, ct));
 api.MapGet("/projects/{id:guid}/research", (Guid id, ResearchWorkspace r, CancellationToken ct) => r.List(id, ct));
 api.MapPost("/projects/{id:guid}/research", (Guid id, ResearchCreate r, ResearchWorkspace w, CancellationToken ct) =>
     r.Synthesize ? w.Synthesize(id, r.Topic, r.Sources, ct) : w.Create(id, r.Topic, r.Finding, r.Sources, ct));
@@ -472,6 +479,7 @@ public sealed record ProjectWorkFork(long Revision, int Round, string? Candidate
 public sealed record DecisionRequest(string Topic, string Decision, string Reason);
 
 public sealed record ResearchSearchRequest(string Query);
+public sealed record ResearchPageRequest(string Url);
 public sealed record ResolveResearchRequest(long Revision, bool Approve, string? Finding, ResearchSource[]? Sources, string Reason);
 
 public sealed record DesignMergeRequest(long Revision, Guid SourceId, long SourceRevision, DesignResolution[] Resolutions, string? OrderChoice, string? PlatformChoice = null);

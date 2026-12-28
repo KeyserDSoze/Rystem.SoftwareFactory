@@ -11,8 +11,16 @@ public interface IResearchSearch
     Task<ResearchSource[]> Search(string query, CancellationToken ct);
 }
 
-public sealed class ResearchWorkspace(IDocumentStore store, FactoryService factory, IAiRouter ai, IResearchSearch? search = null)
+public sealed class ResearchWorkspace(IDocumentStore store, FactoryService factory, IAiRouter ai, IResearchSearch? search = null,
+    IResearchPageReader? pageReader = null)
 {
+    public async Task<ResearchSource> ReadPage(Guid projectId, string url, CancellationToken ct)
+    {
+        await factory.Project(projectId, ct);
+        if (pageReader is null) throw new DomainException("Research page reading is not configured.");
+        return await pageReader.Read(url, ct);
+    }
+
     public async Task<ResearchSource[]> Discover(Guid projectId, string query, CancellationToken ct)
     {
         await factory.Project(projectId, ct);
@@ -66,4 +74,9 @@ public sealed class ResearchWorkspace(IDocumentStore store, FactoryService facto
             input, ct);
         return await Create(projectId, topic, finding, sources, ct);
     }
+}
+
+public interface IResearchPageReader
+{
+    Task<ResearchSource> Read(string url, CancellationToken ct);
 }

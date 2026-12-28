@@ -12,7 +12,7 @@ full equivalence with every reference handler or real provider.
 | Autopilot and team | Design, scaffold, tests, code, review, gates, role routing, voting and independent acceptance | [Workflow tests](../tests/backend/FactoryWorkflowTests.cs), [team tests](../tests/backend/ProjectWorkTests.cs), [presets](../tests/backend/ProjectTeamPresetTests.cs) | End-to-end operation depends on configured AI and a trusted verification worker. |
 | Checkpoints | Revision-scoped squad responses survive route changes, with legacy aliases | [Identity tests](../tests/backend/CheckpointIdentityTests.cs) | Legacy entries require the original settings for discovery. Per-request provider provenance is not linked to the checkpoint. |
 | Copilot | Page contracts, scoped tools, proposals, undo, voice and squad streaming | [Copilot tests](../tests/backend/CopilotTests.cs), [streaming tests](../tests/backend/CopilotSquadStreamingTests.cs), [browser tests](../tests/frontend/copilot.spec.ts) | Compare the reference page handlers individually. Streaming uses the final target without fallback. |
-| Research | Brave search, supplied evidence, synthesis and human approval | [Research tests](../tests/backend/ResearchTests.cs), [specialist tests](../tests/backend/SpecialistResearchTests.cs) | Page extraction, additional providers and automated source verification remain open. |
+| Research | Brave search, explicit allowlisted page reading, supplied evidence, synthesis and human approval | [Research tests](../tests/backend/ResearchTests.cs), [specialist tests](../tests/backend/SpecialistResearchTests.cs), [page tests](../tests/backend/ResearchPageTests.cs) | Additional providers and automated source verification remain open. Page reading excludes redirects and browser rendering. |
 | Context | Lexical ranking, optional revisioned embeddings and suite search | [Index tests](../tests/backend/SemanticIndexTests.cs) | Provider-specific tokenizers remain open. Embeddings require explicit configuration. |
 | Versions | Snapshots, forks, three-way design and file merges | [Design tests](../tests/backend/DesignMergeTests.cs), [text tests](../tests/backend/ThreeWayMergeTests.cs) | Compare AI-assisted version selection and regeneration. Binary and sensitive imports are excluded. |
 | AI routing | Ordered fallback, retry, usage, budgets and capability probes | [Router tests](../tests/backend/AiRouterTests.cs), [budget tests](../tests/backend/AcceptanceBudgetTests.cs) | Token counts are estimates. Streaming uses one target. |
@@ -27,7 +27,7 @@ Reference comparison points include the [engine](https://github.com/KeyserDSoze/
 [research](https://github.com/KeyserDSoze/GhostWriterFramework/blob/b05d1356913ac2e94ec1248f3cc9df881c716ef9/docs/researchers.md)
 and [page registry](https://github.com/KeyserDSoze/GhostWriterFramework/blob/b05d1356913ac2e94ec1248f3cc9df881c716ef9/src/narrarium-site/src/assistant/pages/registry.ts).
 
-See [checkpoint review](../reports/tests/checkpoint-review.md),
+See [research page reading](research-pages.md), [checkpoint review](../reports/tests/checkpoint-review.md),
 [Copilot](copilot.md), [project team](project-work.md),
 [team presets](team-presets.md), [repository workflow](repository-workflow.md)
 and [semantic context](semantic-context.md).

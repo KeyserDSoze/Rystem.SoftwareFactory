@@ -13,6 +13,10 @@ export function SourceDiscovery({ projectId, italian, initialQuery = '', onSelec
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [searched, setSearched] = useState(false);
+  const [pageUrl, setPageUrl] = useState('');
+  const [preview, setPreview] = useState<Source | null>(null);
+  const [reading, setReading] = useState(false);
+  const [pageError, setPageError] = useState('');
   const tr = (en: string, it: string) => italian ? it : en;
   async function search() {
     setBusy(true); setError(''); setResults([]); setSearched(false);
@@ -21,6 +25,12 @@ export function SourceDiscovery({ projectId, italian, initialQuery = '', onSelec
       setSearched(true);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
+  }
+  async function readPage(url: string) {
+    setPageUrl(url); setPreview(null); setPageError(''); setReading(true);
+    try { setPreview(await request<Source>('/projects/' + projectId + '/research/read-page', 'POST', { url })); }
+    catch (e) { setPageError(e instanceof Error ? e.message : String(e)); }
+    finally { setReading(false); }
   }
   return <div className="job">
     <strong>{tr('Discover public sources', 'Trova fonti pubbliche')}</strong>
@@ -31,6 +41,17 @@ export function SourceDiscovery({ projectId, italian, initialQuery = '', onSelec
     {error && <p role="alert">{error}</p>}
     {searched && !results.length && <p>{tr('No usable sources returned.', 'Nessuna fonte utilizzabile.')}</p>}
     {results.map(s => <div key={s.url}><p>{s.url}</p><p>{s.evidence}</p>
-      <Button type="button" variant="secondary" onClick={() => onSelect(s)}>{tr('Use source', 'Usa fonte')}</Button></div>)}
+      <Button type="button" variant="secondary" onClick={() => onSelect(s)}>{tr('Use source', 'Usa fonte')}</Button>
+      <Button type="button" variant="secondary" disabled={reading} onClick={() => void readPage(s.url)}>{tr('Read page', 'Leggi pagina')}</Button></div>)}
+    <div className="job"><strong>{tr('Read a source page', 'Leggi una pagina fonte')}</strong>
+      <p>{tr('The server requests this URL from its host. Only configured hosts are allowed. Review the URL before reading.',
+        'Il server richiede questo URL al sito. Sono consentiti solo i domini configurati. Controlla l’URL prima della lettura.')}</p>
+      <label>HTTPS URL<Input type="url" value={pageUrl} disabled={reading} onChange={e => { setPageUrl(e.target.value); setPreview(null); setPageError(''); }}/></label>
+      <Button type="button" variant="secondary" disabled={reading || !pageUrl.startsWith('https://')} onClick={() => void readPage(pageUrl)}>
+        {reading ? '…' : tr('Read URL', 'Leggi URL')}</Button>
+      {pageError && <p role="alert">{pageError}</p>}
+      {preview && <><p>{preview.url}</p><p>{preview.evidence}</p>
+        <Button type="button" variant="secondary" onClick={() => onSelect(preview)}>{tr('Use page text', 'Usa testo pagina')}</Button></>}
+    </div>
   </div>;
 }

@@ -74,3 +74,7 @@ include. All ideas are used by default. Saving a selection checks the work
 revision. Candidate forks remain available for alternative designs.
 
 See [semantic context](semantic-context.md) for optional indexed retrieval.
+
+For an explicitly requested source page, configure the allowed hosts and use
+Read page in the research panel. Review the extracted text before selecting
+it as evidence. See [research page reading](research-pages.md).

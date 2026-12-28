@@ -152,3 +152,9 @@ possono comportare costi. Le proposte richiedono ancora la tua approvazione.
 Cambiare soltanto il modello o la rotta AI riutilizza i checkpoint completati per la stessa revisione e richiesta. Una nuova revisione o un prompt diverso crea un nuovo checkpoint.
 
 ![Checkpoint del progetto](../images/checkpoints-it.png)
+
+## Lettura delle pagine fonte
+
+In Ricerca e fonti inserisci un URL HTTPS pubblico e seleziona Leggi URL, oppure Leggi pagina su un risultato. Il server deve consentire il dominio. Controlla l’anteprima e seleziona Usa testo pagina per copiarla nelle evidenze. L’approvazione resta un passaggio separato.
+
+![Anteprima fonte](../images/research-page-it.png)

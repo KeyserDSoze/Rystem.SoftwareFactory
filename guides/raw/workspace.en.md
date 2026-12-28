@@ -150,3 +150,9 @@ Proposals still require your approval.
 Changing an AI route alone reuses completed squad checkpoints for the same project revision and request. A new revision or changed prompt creates a new checkpoint.
 
 ![Project checkpoints](../images/checkpoints-en.png)
+
+## Reading source pages
+
+In Research and sources, enter a public HTTPS URL and select Read URL, or choose Read page on a search result. The server must allow the host. Review the preview and select Use page text to copy it into the evidence field. Approval remains a separate step.
+
+![Source preview](../images/research-page-en.png)

@@ -28,6 +28,7 @@ services:
       Ai__AllowedHosts__0: ${FACTORY_AI_HOST:-api.openai.com}
       Ai__Secrets__openai: ${FACTORY_OPENAI_KEY:-}
       Research__BraveToken: ${FACTORY_BRAVE_SEARCH_KEY:-}
+      Research__AllowedHosts: ${FACTORY_RESEARCH_ALLOWED_HOSTS:-}
       Replicas__github__Token: ${FACTORY_GITHUB_TOKEN:-}
       Replicas__google__Token: ${FACTORY_GOOGLE_TOKEN:-}
       Replicas__onedrive__Token: ${FACTORY_ONEDRIVE_TOKEN:-}

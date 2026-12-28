@@ -20,6 +20,7 @@ values = {
     "Ai__AllowedHosts__0": env.get("FACTORY_AI_HOST", "api.openai.com"),
     "Ai__Secrets__openai": env.get("FACTORY_OPENAI_KEY", ""),
     "Research__BraveToken": env.get("FACTORY_BRAVE_SEARCH_KEY", ""),
+    "Research__AllowedHosts": env.get("FACTORY_RESEARCH_ALLOWED_HOSTS", ""),
     "Replicas__github__Token": env.get("FACTORY_GITHUB_TOKEN", ""),
     "Replicas__google__Token": env.get("FACTORY_GOOGLE_TOKEN", ""),
     "Replicas__onedrive__Token": env.get("FACTORY_ONEDRIVE_TOKEN", "")
