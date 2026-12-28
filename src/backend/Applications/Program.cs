@@ -38,7 +38,11 @@ builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Ad
 builder.Services.AddHttpClient("ai", c => c.Timeout = TimeSpan.FromSeconds(90))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddHttpClient("replicas", c => c.Timeout = TimeSpan.FromSeconds(60));
-builder.Services.AddScoped<IAiRouter, AiRouter>();
+builder.Services.AddScoped<AiRouter>();
+builder.Services.AddScoped<IAiRouter>(s => s.GetRequiredService<AiRouter>());
+builder.Services.AddScoped<IEmbeddingRouter>(s => s.GetRequiredService<AiRouter>());
+builder.Services.AddScoped<SemanticIndex>();
+builder.Services.AddScoped<IAiCapabilityProbe, AiCapabilityProbe>();
 builder.Services.AddScoped<ISettingsReplica, SettingsReplica>();
 builder.Services.AddScoped<FactoryService>();
 builder.Services.AddScoped<VerificationQueue>();
@@ -114,13 +118,13 @@ app.Use(async (context, next) =>
         }
     }
     try { await next(context); }
-    catch (Exception ex) when (ex is DomainException or ConcurrencyException or KeyNotFoundException or ExternalServiceException or HttpRequestException)
+    catch (Exception ex) when (ex is DomainException or ConcurrencyException or KeyNotFoundException or ExternalServiceException or SemanticProviderException or HttpRequestException)
     {
         context.Response.StatusCode = ex switch
         {
             ConcurrencyException => 409,
             KeyNotFoundException => 404,
-            ExternalServiceException or HttpRequestException => 503,
+            ExternalServiceException or SemanticProviderException or HttpRequestException => 503,
             _ => 400
         };
         var message = ex is HttpRequestException ? "External service unavailable." : ex.Message;
@@ -156,7 +160,13 @@ api.MapPost("/projects/{id:guid}/design/fork", (Guid id, ProjectForkRequest r, D
 api.MapPost("/projects/{id:guid}/design/merge/preview", (Guid id, MergePreviewRequest r, DesignMerges m, CancellationToken ct) =>
     m.Preview(id, r.SourceId, r.SourceRevision, ct));
 api.MapPost("/projects/{id:guid}/design/merge", (Guid id, DesignMergeRequest r, DesignMerges m, CancellationToken ct) =>
-    m.Apply(id, r.Revision, r.SourceId, r.SourceRevision, r.Resolutions, r.OrderChoice, ct));
+    m.Apply(id, r.Revision, r.SourceId, r.SourceRevision, r.Resolutions, r.OrderChoice, ct, r.PlatformChoice));
+api.MapPut("/projects/{id:guid}/platforms", async (Guid id, PlatformRequest r, FactoryService s, Autopilot p, CancellationToken ct) =>
+{
+    if ((await p.Get(id, ct))?.Value.Status is "running" or "waiting")
+        throw new DomainException("Stop autopilot before changing platforms.");
+    return await s.Change(id, r.Revision, project => project.SetPlatforms(r.Platforms), ct);
+});
 api.MapPost("/projects/{id:guid}/design", (Guid id, DesignRequest r, FactoryService s, CancellationToken ct) =>
     s.Change(id, r.Revision, p => p.SetDesign(r.Features), ct));
 api.MapPost("/projects/{id:guid}/approve-design", (Guid id, RevisionRequest r, FactoryService s, CancellationToken ct) =>
@@ -182,11 +192,20 @@ api.MapGet("/projects/{id:guid}/checkpoints", async (Guid id, FactoryService s, 
     return await new SquadExecution(store, ai).History(id, ct);
 });
 api.MapGet("/projects/{id:guid}/proposals", (Guid id, Copilot c, CancellationToken ct) => c.Proposals(id, ct));
+api.MapGet("/projects/{id:guid}/semantic", (Guid id, SemanticIndex index, CancellationToken ct) => index.Status(id, ct));
+api.MapPost("/projects/{id:guid}/semantic/build", (Guid id, RevisionRequest r, SemanticIndex index, CancellationToken ct) => index.Build(id, r.Revision, ct));
+api.MapPost("/projects/{id:guid}/semantic/search", (Guid id, SemanticSearchRequest r, SemanticIndex index, CancellationToken ct) =>
+    index.Search(id, r.Query, r.IncludeSuite, ct));
 api.MapGet("/team/roles/catalog", () => SoftwareTeamCatalog.Roles);
 api.MapGet("/projects/{id:guid}/team", (Guid id, ProjectTeamAssignments t, CancellationToken ct) => t.Get(id, ct));
 api.MapPut("/projects/{id:guid}/team", (Guid id, ProjectTeamSelectionRequest r, ProjectTeamAssignments t, CancellationToken ct) =>
     t.Save(id, r.Revision, new(r.PresetIds), ct));
 api.MapGet("/projects/{id:guid}/work/plan", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Plan(ct, id));
+api.MapGet("/work/{id:guid}/budget", async (Guid id, ProjectWorkflow work, IDocumentStore store, CancellationToken ct) =>
+{
+    var run = await work.Get(id, ct);
+    return await new AiBudgetLedger(store).History(run.Value.Id, ct);
+});
 api.MapGet("/projects/{id:guid}/work", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Runs(id, ct));
 api.MapGet("/work/plan", (ProjectWorkflow e, CancellationToken ct) => e.Plan(ct));
 api.MapPost("/projects/{id:guid}/work", (Guid id, ProjectWorkStart r, ProjectWorkflow e, CancellationToken ct) =>
@@ -209,6 +228,13 @@ api.MapPost("/work/{id:guid}/cancel", async (Guid id, RevisionRequest r, Project
 });
 api.MapPost("/work/{id:guid}/fork", (Guid id, ProjectWorkFork r, ProjectWorkflow e, CancellationToken ct) =>
     e.Fork(id, r.Revision, r.Round, r.Candidate, ct));
+api.MapPost("/work/{id:guid}/ideas/select", async (Guid id, IdeaSelectionRequest r, ProjectWorkflow e, Autopilot p, CancellationToken ct) =>
+{
+    var run = await e.Get(id, ct);
+    if ((await p.Get(run.Value.ProjectId, ct))?.Value.Status == "running")
+        throw new DomainException("Pause autopilot before selecting ideas.");
+    return await e.SelectIdeas(id, r.Revision, r.Indexes, ct);
+});
 api.MapPost("/work/{id:guid}/research/resolve", async (Guid id, ResolveResearchRequest r, ProjectWorkflow e, Autopilot p, CancellationToken ct) =>
 {
     var run = await e.Get(id, ct);
@@ -276,6 +302,31 @@ api.MapGet("/copilot/preferences", (Copilot c, CancellationToken ct) => c.Prefer
 api.MapPut("/copilot/preferences", (CopilotPreferencesRequest r, Copilot c, CancellationToken ct) =>
     c.SavePreferences(r.Value, r.Revision, ct));
 api.MapGet("/copilot/sessions", (string page, Guid? projectId, Copilot c, CancellationToken ct) => c.Sessions(page, projectId, ct));
+api.MapGet("/ai/capabilities", async (IDocumentStore store, CancellationToken ct) =>
+    (await store.List<AiCapabilitySnapshot>("ai-capabilities", ct)).Select(x => x.Value));
+api.MapPost("/ai/capabilities/probe", async (CapabilityProbeRequest r, IAiCapabilityProbe probe, FactoryService factory, CancellationToken ct) =>
+    await probe.Probe((await factory.Settings(ct)).Value, r.IntegrationId, r.TestTools, ct));
+api.MapGet("/copilot/stream-available", (Copilot c, CancellationToken ct) => c.CanStream(ct));
+api.MapPost("/copilot/stream", async (CopilotTurnRequest r, Copilot c, HttpContext http, CancellationToken ct) =>
+{
+    http.Response.ContentType = "text/event-stream";
+    http.Response.Headers.CacheControl = "no-store";
+    async Task Send(object item)
+    {
+        await http.Response.WriteAsync("data: " + System.Text.Json.JsonSerializer.Serialize(item,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)) + "\n\n", ct);
+        await http.Response.Body.FlushAsync(ct);
+    }
+    try
+    {
+        await foreach (var item in c.StreamTurn(r.Context, r.SessionId, r.Message, ct)) await Send(item);
+    }
+    catch (Exception ex) when (!ct.IsCancellationRequested)
+    {
+        // Keep provider details and credentials out of the stream.
+        await Send(new { kind = "error", text = ex is DomainException or ConcurrencyException ? ex.Message : "Streaming failed. Retry or use the standard reply." });
+    }
+});
 api.MapPost("/copilot/turn", (CopilotTurnRequest r, Copilot c, CancellationToken ct) =>
     c.Turn(r.Context, r.SessionId, r.Message, ct));
 api.MapPost("/copilot/proposals/{id:guid}/decide", (Guid id, CopilotDecision r, Copilot c, CancellationToken ct) =>
@@ -401,6 +452,14 @@ public sealed record DecisionRequest(string Topic, string Decision, string Reaso
 public sealed record ResearchSearchRequest(string Query);
 public sealed record ResolveResearchRequest(long Revision, bool Approve, string? Finding, ResearchSource[]? Sources, string Reason);
 
-public sealed record DesignMergeRequest(long Revision, Guid SourceId, long SourceRevision, DesignResolution[] Resolutions, string? OrderChoice);
+public sealed record DesignMergeRequest(long Revision, Guid SourceId, long SourceRevision, DesignResolution[] Resolutions, string? OrderChoice, string? PlatformChoice = null);
 
 public sealed record ProjectTeamSelectionRequest(long Revision, Dictionary<string, string> PresetIds);
+
+public sealed record PlatformRequest(long Revision, string[] Platforms);
+
+public sealed record SemanticSearchRequest(string Query, bool IncludeSuite = false);
+
+public sealed record IdeaSelectionRequest(long Revision, int[] Indexes);
+
+public sealed record CapabilityProbeRequest(string IntegrationId, bool TestTools);

@@ -107,3 +107,24 @@ motivo, oppure rifiuta la richiesta. Poi riprendi l'autopilot.
 
 La ricerca pubblica richiede una chiave Brave Search opzionale sul server.
 Puoi inserire fonti manualmente. Verifica gli estratti prima di approvarli.
+
+## Squadre di accettazione e budget
+
+In Squadre AI, espandi un preset per configurare squadra di accettazione e
+budget. Il capo progetto decide dopo i revisori indipendenti. La sessione mostra
+la decisione e le prenotazioni di costo quando previste. Prima della prima
+proposta puoi selezionare le idee del brainstorming. Ferma l’autopilot prima
+di salvare la selezione.
+
+## Ricerca semantica del codice
+
+Configura un modello di embedding nelle Impostazioni e seleziona l’integrazione.
+Nel progetto crea l’indice dopo aver verificato i dati inviati al provider.
+La ricerca può includere gli indici aggiornati della stessa suite. Abilita il
+contesto semantico nelle Impostazioni per usarlo nei task AI. Ricrea l’indice
+dopo le modifiche.
+
+![Ricerca semantica del codice](../images/semantic-it.png)
+
+Copilot offre dettatura e lettura vocale nei browser compatibili. La dettatura
+compila il messaggio per consentirne la verifica prima dell’invio.

@@ -36,3 +36,10 @@ public interface ISettingsReplica
     Task Export(string provider, string target, FactorySettings settings, CancellationToken ct);
     Task<FactorySettings> Import(string provider, string target, CancellationToken ct);
 }
+
+public sealed record AiStreamPart(string? Text, AiToolReply? Reply = null);
+public interface IStreamingToolAiRouter
+{
+    IAsyncEnumerable<AiStreamPart> StreamWithTools(FactorySettings settings, string task,
+        AiChatMessage[] messages, AiToolDefinition[] tools, CancellationToken ct);
+}

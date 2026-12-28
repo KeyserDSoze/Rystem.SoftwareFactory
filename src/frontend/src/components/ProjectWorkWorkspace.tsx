@@ -90,7 +90,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
   const [query, setQuery] = useState('');
   const [context, setContext] = useState<{ estimatedTokens: number; truncated: boolean; files: { path: string }[] } | null>(null);
   const [hits, setHits] = useState<{ path: string; snippet: string }[]>([]);
-  const [plan, setPlan] = useState<{ kind: string; creator: string; reviewers: string[]; projectManager: string; maxRounds: number; minimumScore: number; maximumCalls: number }[]>([]);
+  const [plan, setPlan] = useState<{ kind: string; creator: string; reviewers: string[]; projectManager: string; maxRounds: number; minimumScore: number; maximumCalls: number; acceptanceReviewers?: string[] | null; acceptanceManager?: string | null; budget?: { maxCalls?: number | null; maxCostUsd?: number | null; maxMinutes?: number | null } | null }[]>([]);
   const [topic, setTopic] = useState('');
   const [reason, setReason] = useState('');
   const [decision, setDecision] = useState('open');
@@ -99,6 +99,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
   const [researchSource, setResearchSource] = useState<Source | null>(null);
   const [researchFinding, setResearchFinding] = useState('');
   const [researchReason, setResearchReason] = useState('');
+  const [ideaSelection, setIdeaSelection] = useState<number[] | null>(null);
   const [forkRound, setForkRound] = useState<number | null>(null);
   const [forkCandidate, setForkCandidate] = useState('');
   const base = '/projects/' + project.id;
@@ -123,6 +124,15 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
     return () => window.clearInterval(timer);
   }, [running, reload]);
   const run = runs.find(r => r.value.id === selected) ?? runs[0];
+  const [reservations, setReservations] = useState<{ reservedUsd: number; actualUsd: number | null; at: string }[]>([]);
+  useEffect(() => {
+    let active = true;
+    setReservations([]);
+    if (run?.value.budget?.maxCostUsd != null) void request<typeof reservations>('/work/' + run.value.id + '/budget')
+      .then(x => { if (active && Array.isArray(x)) setReservations(x); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [run?.value.id, run?.value.calls, run?.value.budget?.maxCostUsd]);
+  useEffect(() => { setIdeaSelection(null); }, [run?.value.id]);
   useEffect(() => { setResearchSource(null); setResearchFinding(''); setResearchReason(''); }, [run?.value.id]);
   const perform = async (action: () => Promise<void>) => {
     setBusy(true); setError('');
@@ -144,7 +154,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
     if (!run) return;
     void perform(async () => {
       let r = run;
-      while (['brainstorm', 'consult', 'create', 'review', 'decide'].includes(r.value.phase)) {
+      while (['brainstorm', 'consult', 'create', 'review', 'decide', 'acceptance-review', 'acceptance-decide'].includes(r.value.phase)) {
         r = await request<Stored<ProjectWorkRun>>('/work/' + r.value.id + '/step', 'POST', { revision: r.revision });
         setRuns(old => old.map(x => x.value.id === r.value.id ? r : x));
       }
@@ -177,7 +187,9 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
     <ProjectTeamSelector key={project.id} projectId={project.id} italian={italian} onSaved={() => setTeamVersion(v => v + 1)}/>
     {planError && <p role="alert">{planError}</p>}
     <details><summary>{tr('Team work plan', 'Piano della squadra')}</summary>
-      {plan.map(p => <p key={p.kind}><strong>{p.kind}</strong> · {p.creator} → {p.reviewers.join(', ')} → {p.projectManager} · {p.maxRounds} × · ≥ {p.minimumScore} · ≤ {p.maximumCalls} AI</p>)}
+      {plan.map(p => <p key={p.kind}><strong>{p.kind}</strong> · {p.creator} → {p.reviewers.join(', ')} → {p.projectManager} · {p.maxRounds} × · ≥ {p.minimumScore} · ≤ {p.maximumCalls} AI
+        {p.acceptanceManager && <span> · {tr('Acceptance', 'Accettazione')}: {p.acceptanceReviewers?.join(', ')} → {p.acceptanceManager}</span>}
+        {p.budget && <span> · {tr('Budget', 'Budget')}: {JSON.stringify(p.budget)}</span>}</p>)}
     </details>
     <div className="action-row"><label>{tr('Feature scope', 'Ambito funzionalità')}
       <select className="ui-input" value={feature} onChange={e => setFeature(e.target.value)}>
@@ -190,8 +202,15 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
     {run && <div className="team-card">
       <strong>{run.value.kind} · {run.value.phase} · {tr('round', 'ciclo')} {run.value.round}</strong>
       <p>{tr('Lead', 'Responsabile')} · {run.value.lineup.creator.id} · {tr('Reviewers', 'Revisori')} · {run.value.lineup.reviewers.map(r => r.id).join(', ')} · {tr('Project manager', 'Capo progetto')} · {run.value.lineup.projectManager.id} · {run.value.calls} AI</p>
+      {run.value.acceptance && <p>{tr('Acceptance team', 'Squadra di accettazione')} ·
+        {' '}{run.value.acceptance.reviewers.map(r => r.id).join(', ') || '—'} · {run.value.acceptance.projectManager.id}</p>}
+      {run.value.budget && <p>{tr('Preset budget', 'Budget del preset')} · {JSON.stringify(run.value.budget)} · {run.value.calls} AI</p>}
+      {run.value.budget?.maxCostUsd != null && <details><summary>{tr('Cost reservations', 'Costi e prenotazioni')} ·
+        {' $'}{reservations.reduce((sum, r) => sum + (r.actualUsd ?? r.reservedUsd), 0).toFixed(4)}</summary>
+        {reservations.map((r, i) => <p key={i}>{new Date(r.at).toLocaleString()} ·
+          {' '}{r.actualUsd === null ? tr('Reserved', 'Riservato') : tr('Reported', 'Comunicata')} · ${(r.actualUsd ?? r.reservedUsd).toFixed(4)}</p>)}</details>}
       <div className="action-row">
-        {['brainstorm', 'consult', 'create', 'review', 'decide'].includes(run.value.phase) && <>
+        {['brainstorm', 'consult', 'create', 'review', 'decide', 'acceptance-review', 'acceptance-decide'].includes(run.value.phase) && <>
           <Button disabled={busy} onClick={() => act('step')}>{tr('Next step', 'Prossimo passo')}</Button>
           <Button variant="secondary" disabled={busy} onClick={advance}>{tr('Run to decision', 'Esegui fino alla decisione')}</Button></>}
         {run.value.phase === 'awaiting-approval' && <Button disabled={busy} onClick={() => act('apply')}>{tr('Apply candidate', 'Applica proposta')}</Button>}
@@ -220,6 +239,20 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
         <summary>{x.roleId} · {tr('consultation', 'consultazione')}</summary><pre>{x.text}</pre></details>)}
       {run.value.research?.filter(x => x.outcome !== 'pending').map((x, i) => <p key={'research-' + i}>
         {x.request.query} · {x.outcome}</p>)}
+      {run.value.kind === 'design' && run.value.phase === 'create' && !run.value.versions.length && run.value.ideas.length > 0 && <div className="job">
+        <h3>{tr('Select brainstorming ideas', 'Seleziona le idee del brainstorming')}</h3>
+        <p>{tr('All ideas are included by default. Choose which ideas the lead should use.', 'Tutte le idee sono incluse per impostazione iniziale. Scegli quelle da usare.')}</p>
+        {run.value.ideas.map((idea, i) => {
+          const selected = ideaSelection ?? run.value.selectedIdeaIndexes ?? run.value.ideas.map((_, n) => n);
+          return <label className="check-label" key={i}><input type="checkbox" checked={selected.includes(i)}
+            onChange={e => setIdeaSelection(e.target.checked ? [...selected, i] : selected.filter(n => n !== i))}/>
+            {idea.roleId} · {idea.text.slice(0, 100)}</label>;
+        })}
+        <Button variant="secondary" disabled={busy || running || ideaSelection === null} onClick={() => void perform(async () => {
+          await request('/work/' + run.value.id + '/ideas/select', 'POST', { revision: run.revision, indexes: ideaSelection });
+          setIdeaSelection(null); await reload();
+        })}>{tr('Save idea selection', 'Salva selezione')}</Button>
+      </div>}
       {run.value.ideas.map((x, i) => <details key={i}><summary>{x.roleId} · {tr('ideas', 'idee')}</summary><pre>{x.text}</pre></details>)}
       {run.value.versions.map((v, i) => <details key={v.round}><summary>{tr('Version', 'Versione')} {v.round} · {v.decision?.verdict ?? '…'} {v.decision?.score ?? ''}</summary>
         <pre>{comparison(i > 0 ? pretty(run.value.versions[i - 1].candidate) : '', pretty(v.candidate))}</pre>
@@ -228,7 +261,10 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
           setForkRound(v.round); setForkCandidate(pretty(v.candidate));
         }}>{tr('Fork or edit candidate', 'Crea variante o modifica')}</Button>
         {v.reviews.map((r, n) => <div key={n}><strong>{r.roleId}</strong><pre>{JSON.stringify({ findings: r.findings, score: r.score, criteria: r.criteria }, null, 2)}</pre></div>)}
-        {v.decision && <pre>{JSON.stringify(v.decision, null, 2)}</pre>}</details>)}
+        {v.decision && <pre>{JSON.stringify(v.decision, null, 2)}</pre>}
+        {v.acceptanceReviews?.map((r, n) => <div key={'acceptance-' + n}><strong>{tr('Acceptance', 'Accettazione')} · {r.roleId}</strong>
+          <pre>{JSON.stringify(r, null, 2)}</pre></div>)}
+        {v.acceptanceDecision && <pre>{JSON.stringify(v.acceptanceDecision, null, 2)}</pre>}</details>)}
       {forkRound !== null && <div className="copilot-form">
         <label>{tr('Variant JSON', 'JSON variante')} · {forkRound}<Textarea value={forkCandidate} onChange={e => setForkCandidate(e.target.value)}/></label>
         <div className="action-row"><Button disabled={busy} onClick={fork}>{tr('Review variant', 'Valuta variante')}</Button>

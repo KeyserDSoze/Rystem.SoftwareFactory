@@ -45,3 +45,23 @@ for the ordinary workflow. Native tool proposals still wait for approval.
 Copilot can propose a change to one existing feature during design or propose
 AI task routes using existing integration IDs. Inspect the before and after
 settings before applying a route proposal.
+
+## Additional project tools and voice
+
+Copilot can inspect the resolved team plan and saved revisions, search an opted-in
+semantic index, and propose platform changes before scaffolding. Platform
+proposals require the same approval and revision checks as other proposals.
+
+Supported browsers offer explicit dictation and read-aloud controls. Dictation
+fills the message field without sending it. The browser may use its own remote
+speech service. Microphone permission and browser support are required.
+
+## Streaming
+
+Enable native tool calling and native tool streaming on the first Copilot
+integration when its endpoint supports OpenAI-style streaming with usage.
+Streaming is available for a single role and round. The user enables streamed
+replies in Copilot. Tool calls remain scoped and proposals still require
+approval. A failed stream is not saved as a completed conversation. Streaming
+uses the first target only and does not retry or fall back after output begins.
+Use the standard reply mode for multi-role squads or ordered fallback.

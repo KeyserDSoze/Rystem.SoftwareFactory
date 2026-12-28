@@ -12,27 +12,34 @@ export type Suite = { id: string; name: string };
 export type Settings = {
   language: string;
   integrations: { id: string; baseUrl: string; model: string; secretId: string; provider?: string; apiVersion?: string | null;
-    maxRetries?: number; nativeTools?: boolean; maxInputTokens?: number | null; maxOutputTokens?: number | null; inputPricePerMillion?: number | null; outputPricePerMillion?: number | null }[];
+    maxRetries?: number; nativeTools?: boolean; maxInputTokens?: number | null; maxOutputTokens?: number | null; inputPricePerMillion?: number | null; outputPricePerMillion?: number | null; embeddingModel?: string | null; embeddingPricePerMillion?: number | null; streamingTools?: boolean }[];
   routes: Record<string, { integrationId: string }[]>;
   roles: { id: string; instructions: string; task: string; targets?: { integrationId: string }[]; includeInDefaultSquads?: boolean }[];
   squads?: { id: string; task: string; roleIds: string[]; rounds: number }[] | null;
   projectTeamProfiles?: ProjectTeamProfile[] | null;
   projectTeamPresets?: ProjectTeamPreset[] | null;
+  embeddingIntegrationId?: string | null; useSemanticContext?: boolean;
   projectTeamDefaults?: Partial<Record<ProjectWorkKind, string>> | null;
 };
 export type ProjectWorkKind = 'design' | 'scaffold' | 'tests' | 'code' | 'review';
-export type ProjectTeamProfile = { kind: ProjectWorkKind; creatorRoleId: string; reviewerRoleIds: string[]; projectManagerRoleId: string; maxRounds: number; minimumScore: number; criteriaTargets?: Record<string, number>; minimumReviewerAverage?: number | null; minimumReviewerVotes?: number; consultantRoleIds?: string[]; maxResearchRequests?: number };
-export type ProjectTeamPatch = Partial<Omit<ProjectTeamProfile, 'kind'>> & { clearReviewerAverage?: boolean };
+export type AcceptanceProfile = { reviewerRoleIds: string[]; projectManagerRoleId: string; maxRounds: number; minimumScore: number;
+  criteriaTargets?: Record<string, number> | null; minimumReviewerAverage?: number | null; minimumReviewerVotes?: number };
+export type WorkBudget = { maxCalls?: number | null; maxCostUsd?: number | null; maxMinutes?: number | null };
+export type ProjectTeamProfile = { kind: ProjectWorkKind; creatorRoleId: string; reviewerRoleIds: string[]; projectManagerRoleId: string; maxRounds: number; minimumScore: number; criteriaTargets?: Record<string, number>; minimumReviewerAverage?: number | null; minimumReviewerVotes?: number; consultantRoleIds?: string[]; maxResearchRequests?: number; acceptance?: AcceptanceProfile | null; budget?: WorkBudget | null };
+export type ProjectTeamPatch = Partial<Omit<ProjectTeamProfile, 'kind'>> & { clearReviewerAverage?: boolean; clearAcceptance?: boolean; clearBudget?: boolean };
 export type ProjectTeamPreset = { id: string; name: string; kind: ProjectWorkKind; baseId: string | null; overrides: ProjectTeamPatch };
 export type ProjectTeamSelection = { presetIds: Partial<Record<ProjectWorkKind, string>> };
 export type ProjectWorkRun = { id: string; projectId: string; baseRevision: number; kind: ProjectWorkKind; featureId: string | null;
   phase: string; round: number; calls: number; createdAt: string; message: string | null;
   lineup: { creator: { id: string }; reviewers: { id: string }[]; projectManager: { id: string }; maxRounds: number; minimumScore: number; criteriaTargets?: Record<string, number>; minimumReviewerAverage?: number | null; minimumReviewerVotes?: number };
-  ideas: { roleId: string; round: number; text: string }[];
+  ideas: { roleId: string; round: number; text: string }[]; selectedIdeaIndexes?: number[] | null;
   consultations?: { roleId: string; round: number; text: string }[] | null;
   research?: { request: { query: string; reason: string }; noteId: string | null; outcome: string }[] | null;
   versions: { round: number; candidate: string; reviews: { roleId: string; score?: number | null; criteria?: Record<string, number> | null; findings: { severity: string; evidence: string; recommendation: string }[] }[];
-    decision: { verdict: string; score: number; reason: string; actions: { finding: number; decision: string; reason: string; fix: string }[] } | null }[] };
+    decision: { verdict: string; score: number; reason: string; actions: { finding: number; decision: string; reason: string; fix: string }[] } | null;
+    acceptanceReviews?: { roleId: string; score?: number | null; criteria?: Record<string, number> | null; findings: unknown[] }[] | null;
+    acceptanceDecision?: { verdict: string; score: number; reason: string } | null }[];
+  acceptance?: { reviewers: { id: string }[]; projectManager: { id: string }; maxRounds: number } | null; budget?: WorkBudget | null };
 export type Decision = { id: string; topic: string; decision: string; reason: string; at: string; runId: string | null };
 export type Autopilot = { projectId: string; status: string; repairs: number; maxRepairs: number; message: string | null;
   maxAiCalls: number; autoApproveDesign: boolean; autoApproveScaffold: boolean; useTeamWorkflow?: boolean; autoApplyTeamWork?: boolean };
@@ -93,4 +100,32 @@ export async function download(id: string) {
   const link = document.createElement('a');
   link.href = url; link.download = 'factory-' + id + '.zip'; link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function streamCopilot<T>(body: unknown, onDelta: (text: string) => void): Promise<Stored<T>> {
+  const response = await fetch(apiBase() + '/api/copilot/stream', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + authorization(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  if (!response.ok || !response.body) throw new Error('Streaming request failed.');
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let pending = '', result: Stored<T> | null = null;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      pending += decoder.decode(value, { stream: !done });
+      let end: number;
+      while ((end = pending.indexOf('\n')) >= 0) {
+        const line = pending.slice(0, end).replace(/\r$/, ''); pending = pending.slice(end + 1);
+        if (!line.startsWith('data:')) continue;
+        const event = JSON.parse(line.slice(5).trim()) as { kind: string; text?: string; session?: Stored<T> };
+        if (event.kind === 'error') throw new Error(event.text ?? 'Streaming failed.');
+        if (event.kind === 'delta') onDelta(event.text ?? '');
+        if (event.kind === 'complete' && event.session) result = event.session;
+      }
+      if (done) break;
+    }
+  } finally { await reader.cancel().catch(() => undefined); }
+  if (!result) throw new Error('Streaming ended before the reply was saved.');
+  return result;
 }

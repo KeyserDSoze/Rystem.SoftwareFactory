@@ -11,3 +11,16 @@ connection failures, timeouts, HTTP 408, 429 and server errors before moving to
 the next configured target. Each attempt is recorded. A numeric Retry-After
 delay is capped at ten seconds. Other errors move directly to the next target.
 Retries can incur additional provider charges.
+
+## Capability checks and token estimates
+
+Settings can read model metadata from compatible model catalogs. Azure
+deployment names do not reliably identify catalog models, so catalog lookup is
+skipped for Azure. An optional tool check sends a small paid chat request.
+A tool is confirmed only when the model actually returns the expected call.
+The checks do not change routing or enable features automatically.
+
+Context estimates use a character heuristic calibrated against up to 20 recent
+successful requests for the same integration and model. At least three samples
+are required. The maximum observed ratio is bounded between 1 and 4. Provider
+tokenization can still differ. Configured token limits remain operator-managed.

@@ -11,7 +11,8 @@ public sealed record WorkAction(int Finding, string Decision, string Reason, str
 public sealed record ManagerResearch(string Query, string Reason);
 public sealed record ResearchExchange(ManagerResearch Request, Guid? NoteId, string Outcome, string? DecisionReason = null);
 public sealed record WorkDecision(string Verdict, double Score, string Reason, WorkAction[] Actions, ManagerResearch? Research = null);
-public sealed record WorkVersion(int Round, string Candidate, WorkReview[] Reviews, WorkDecision? Decision);
+public sealed record WorkVersion(int Round, string Candidate, WorkReview[] Reviews, WorkDecision? Decision,
+    WorkReview[]? AcceptanceReviews = null, WorkDecision? AcceptanceDecision = null);
 public sealed record WorkContribution(string RoleId, int Round, string Text);
 public sealed record WorkLineup(RoleProfile Creator, RoleProfile[] Reviewers, RoleProfile ProjectManager, int MaxRounds, double MinimumScore,
     Dictionary<string, double>? CriteriaTargets = null, double? MinimumReviewerAverage = null, int MinimumReviewerVotes = 0,
@@ -20,22 +21,29 @@ public sealed record WorkLineup(RoleProfile Creator, RoleProfile[] Reviewers, Ro
     [JsonPropertyName("director"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RoleProfile? LegacyManager { get => null; init { if (value is not null) ProjectManager = value; } }
 }
+public sealed record WorkAcceptance(RoleProfile[] Reviewers, RoleProfile ProjectManager, int MaxRounds, double MinimumScore,
+    Dictionary<string, double>? CriteriaTargets, double? MinimumReviewerAverage, int MinimumReviewerVotes)
+{
+    public WorkLineup VotingLineup() => new(ProjectManager, Reviewers, ProjectManager, MaxRounds, MinimumScore,
+        CriteriaTargets, MinimumReviewerAverage, MinimumReviewerVotes);
+}
 public sealed record ProjectWorkRun(Guid Id, Guid ProjectId, long BaseRevision, string Kind, string? FeatureId,
     WorkLineup Lineup, string Phase, int Round, int ReviewerIndex, WorkVersion[] Versions,
     int Calls, DateTimeOffset CreatedAt, RoleProfile[] BrainstormRoles, WorkContribution[] Ideas,
     long? AppliedRevision = null, string? Message = null, Guid? ParentRunId = null, int? ParentRound = null,
-    DateTimeOffset? PilotStartedAt = null, WorkContribution[]? Consultations = null, ResearchExchange[]? Research = null);
+    DateTimeOffset? PilotStartedAt = null, WorkContribution[]? Consultations = null, ResearchExchange[]? Research = null,
+    WorkAcceptance? Acceptance = null, ProjectWorkBudget? Budget = null, int AcceptanceAttempts = 0, int AcceptanceReviewerIndex = 0, int[]? SelectedIdeaIndexes = null);
 public sealed record ProjectDecision(Guid Id, Guid ProjectId, string Topic, string Decision, string Reason,
     DateTimeOffset At, Guid? RunId = null);
-public sealed record ContextFile(string Path, string Content, bool Truncated);
+public sealed record ContextFile(string Path, string Content, bool Truncated, int Offset = 0);
 public sealed record SearchHit(string Path, string Snippet, int Score);
 public sealed record ProjectContext(string Summary, string Features, ContextFile[] Files, ProjectDecision[] Decisions,
-    int EstimatedTokens, bool Truncated, ResearchNote[]? Research = null);
+    int EstimatedTokens, bool Truncated, ResearchNote[]? Research = null, bool SemanticUsed = false, string? SemanticWarning = null);
 public sealed record WorkLease(Guid Owner, DateTimeOffset Until);
 public sealed record WorkPlanStep(string Kind, string Creator, string[] Reviewers, string ProjectManager,
-    int MaxRounds, double MinimumScore, int MaximumCalls);
+    int MaxRounds, double MinimumScore, int MaximumCalls, string[]? AcceptanceReviewers = null, string? AcceptanceManager = null, ProjectWorkBudget? Budget = null);
 
-public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory, IAiRouter ai, ResearchWorkspace? researchWorkspace = null)
+public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory, IAiRouter ai, ResearchWorkspace? researchWorkspace = null, SemanticIndex? semantic = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly string[] Kinds = ["design", "scaffold", "tests", "code", "review"];
@@ -128,8 +136,11 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         return Kinds.Select(kind =>
         {
             var l = Lineup(settings, kind, selections?.GetValueOrDefault(kind));
+            var profile = ProjectTeamPresetRules.Resolve(settings, kind, selections?.GetValueOrDefault(kind));
             return new WorkPlanStep(kind, l.Creator.Id, l.Reviewers.Select(r => r.Id).ToArray(), l.ProjectManager.Id,
-                l.MaxRounds, l.MinimumScore, (2 + l.Reviewers.Length) * (l.MaxRounds + l.MaxResearchRequests) + (l.Consultants?.Length ?? 0) + (kind == "design" ? brainstormCalls : 0));
+                l.MaxRounds, l.MinimumScore, (2 + l.Reviewers.Length) * (l.MaxRounds + l.MaxResearchRequests) + (l.Consultants?.Length ?? 0) + (kind == "design" ? brainstormCalls : 0) +
+                (profile?.Acceptance is not { } a ? 0 : (a.ReviewerRoleIds.Length + 1) * Math.Min(a.MaxRounds, l.MaxRounds)),
+                profile?.Acceptance?.ReviewerRoleIds, profile?.Acceptance?.ProjectManagerRoleId, profile?.Budget);
         }).ToArray();
     }
     public async Task<Stored<ProjectWorkRun>> Start(Guid projectId, long revision, string kind, string? featureId, CancellationToken ct,
@@ -140,7 +151,15 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         CheckStage(project.Value, kind, featureId);
         var settings = (await factory.Settings(ct)).Value;
         var selection = (await new ProjectTeamAssignments(store, factory).Get(projectId, ct)).Value;
+        var preset = ProjectTeamPresetRules.Resolve(settings, kind, selection.PresetIds.GetValueOrDefault(kind));
         var lineup = Lineup(settings, kind, selection.PresetIds.GetValueOrDefault(kind));
+        WorkAcceptance? acceptance = null;
+        if (preset?.Acceptance is { } a)
+        {
+            RoleProfile Role(string id) => settings.Roles.Single(r => r.Id == id);
+            acceptance = new(a.ReviewerRoleIds.Select(Role).ToArray(), Role(a.ProjectManagerRoleId), a.MaxRounds,
+                a.MinimumScore, a.CriteriaTargets, a.MinimumReviewerAverage, a.MinimumReviewerVotes);
+        }
         RoleProfile[] brainstorm = [];
         if (kind == "design" && project.Value.Stage == ProjectStage.Draft)
         {
@@ -149,7 +168,8 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             brainstorm = Enumerable.Range(0, rounds).SelectMany(_ => roles).ToArray();
         }
         var run = new ProjectWorkRun(Guid.NewGuid(), projectId, revision, kind, featureId, lineup,
-            brainstorm.Length > 0 ? "brainstorm" : (lineup.Consultants?.Length ?? 0) > 0 ? "consult" : "create", 1, 0, [], 0, DateTimeOffset.UtcNow, brainstorm, [], PilotStartedAt: pilotStartedAt);
+            brainstorm.Length > 0 ? "brainstorm" : (lineup.Consultants?.Length ?? 0) > 0 ? "consult" : "create", 1, 0, [], 0, DateTimeOffset.UtcNow, brainstorm, [], PilotStartedAt: pilotStartedAt,
+            Acceptance: acceptance, Budget: preset?.Budget);
         return new(run, await store.Save("editorial-run", run.Id.ToString(), run, 0, ct));
     }
     private async Task<(WorkLease Lease, long Revision)> Acquire(Guid id, CancellationToken ct)
@@ -263,12 +283,18 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         {
             var item = await Get(id, ct); var r = item.Value;
             if (item.Revision != revision) throw new ConcurrencyException();
-            if (r.Phase is not ("brainstorm" or "consult" or "create" or "review" or "decide")) throw new DomainException("This run cannot advance.");
+            if (r.Phase is not ("brainstorm" or "consult" or "create" or "review" or "decide" or "acceptance-review" or "acceptance-decide")) throw new DomainException("This run cannot advance.");
+            if (r.Budget?.MaxCalls is int maxCalls && r.Calls >= maxCalls ||
+                r.Budget?.MaxMinutes is int minutes && DateTimeOffset.UtcNow >= r.CreatedAt.AddMinutes(minutes))
+                throw new DomainException("The team preset call or time budget was reached.");
+            if (r.Budget?.MaxCostUsd is not null && ai is not IBudgetAwareAiRouter)
+                throw new DomainException("The configured AI router cannot enforce cost reservations.");
+            using var budgetScope = AiBudgetContext.Enter(r.Id, r.Budget?.MaxCostUsd);
             var project = await factory.Project(r.ProjectId, ct);
             if (project.Revision != r.BaseRevision) throw new ConcurrencyException();
             CheckStage(project.Value, r.Kind, r.FeatureId);
             var p = project.Value;
-            var context = await Context(r.ProjectId, r.FeatureId ?? r.Kind, r.FeatureId, ct);
+            var context = await Context(r.ProjectId, r.FeatureId ?? r.Kind, r.FeatureId, ct, r.Budget is null);
             var researchEvidence = await ResearchEvidence(r, ct);
             var versions = r.Versions.ToList();
             var last = versions.LastOrDefault();
@@ -305,36 +331,70 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 };
                 var response = await Call(r.Lineup.Creator, "Create the " + r.Kind + " deliverable. Return only JSON matching " + shape +
                     (r.FeatureId is null ? "" : " Work only on feature " + r.FeatureId + ". For design return exactly that feature. For tests include its flow IDs and relevant cross-feature flows. Preserve previous work when replacing a file."),
-                    new { context, featureId = r.FeatureId, ideas = r.Ideas, consultations = r.Consultations, research = researchEvidence, previous = last?.Candidate, decision = last?.Decision,
+                    new { context, featureId = r.FeatureId, ideas = r.SelectedIdeaIndexes is null ? r.Ideas : r.SelectedIdeaIndexes.Select(i => r.Ideas[i]).ToArray(), consultations = r.Consultations, research = researchEvidence, previous = last?.Candidate, decision = last?.Decision, acceptanceDecision = last?.AcceptanceDecision,
+                        acceptanceReviews = last?.AcceptanceReviews,
                         scaffold = r.Kind == "scaffold" ? Scaffold.Generate(p).Select(a => new { a.Path, content = Clip(a.Content, 300) }) : null }, ct);
                 var candidate = NormalizeCandidate(p, r, response);
                 _ = Materialize(p, r, candidate);
                 versions.Add(new(r.Round, candidate, [], null));
                 next = r with { Phase = "review", ReviewerIndex = 0, Versions = [.. versions], Calls = r.Calls + 1 };
             }
-            else if (r.Phase == "review")
+            else if (r.Phase is "review" or "acceptance-review")
             {
                 if (last is null) throw new DomainException("No candidate to review.");
-                var role = r.Lineup.Reviewers[r.ReviewerIndex];
-                var rubric = r.Lineup.CriteriaTargets ?? new Dictionary<string, double>();
-                var scoreShape = rubric.Count > 0 || r.Lineup.MinimumReviewerAverage.HasValue
+                bool acceptance = r.Phase == "acceptance-review";
+                var voting = acceptance ? r.Acceptance!.VotingLineup() : r.Lineup;
+                var role = voting.Reviewers[acceptance ? r.AcceptanceReviewerIndex : r.ReviewerIndex];
+                var rubric = voting.CriteriaTargets ?? new Dictionary<string, double>();
+                var scoreShape = rubric.Count > 0 || voting.MinimumReviewerAverage.HasValue
                     ? ",\"score\":0,\"criteria\":{\"criterion\":0}}" : "}";
-                var scoring = rubric.Count > 0 || r.Lineup.MinimumReviewerAverage.HasValue
+                var scoring = rubric.Count > 0 || voting.MinimumReviewerAverage.HasValue
                     ? " Score from 0 to 10. Include exactly these criterion keys: " + Encode(rubric.Keys) + "." : "";
                 var response = await Call(role, "Independently review the candidate for " + r.Kind +
                     ". Return only {\"findings\":[{\"severity\":\"critical|major|minor\",\"evidence\":\"specific evidence\",\"recommendation\":\"concrete fix\"}]" +
                     scoreShape + ". An empty findings list means no findings." + scoring,
                     new { context, candidate = last.Candidate, featureId = r.FeatureId }, ct);
                 var assessment = Parse<FindingsPayload>(response);
-                WorkVoting.Validate(assessment.Score, assessment.Criteria, r.Lineup);
+                WorkVoting.Validate(assessment.Score, assessment.Criteria, voting);
                 var findings = assessment.Findings;
                 if (findings is null || findings.Length > 30 || findings.Any(f => f is null ||
                     f.Severity is not ("critical" or "major" or "minor") || string.IsNullOrWhiteSpace(f.Evidence) ||
                     string.IsNullOrWhiteSpace(f.Recommendation))) throw new DomainException("Invalid work findings.");
-                versions[^1] = last with { Reviews = [.. last.Reviews, new(role.Id, findings, assessment.Score, assessment.Criteria)] };
-                var index = r.ReviewerIndex + 1;
-                next = r with { Phase = index == r.Lineup.Reviewers.Length ? "decide" : "review",
-                    ReviewerIndex = index, Versions = [.. versions], Calls = r.Calls + 1 };
+                var review = new WorkReview(role.Id, findings, assessment.Score, assessment.Criteria);
+                if (acceptance)
+                {
+                    versions[^1] = last with { AcceptanceReviews = [.. last.AcceptanceReviews ?? [], review] };
+                    int index = r.AcceptanceReviewerIndex + 1;
+                    next = r with { Phase = index == voting.Reviewers.Length ? "acceptance-decide" : "acceptance-review",
+                        AcceptanceReviewerIndex = index, Versions = [.. versions], Calls = r.Calls + 1 };
+                }
+                else
+                {
+                    versions[^1] = last with { Reviews = [.. last.Reviews, review] };
+                    int index = r.ReviewerIndex + 1;
+                    next = r with { Phase = index == voting.Reviewers.Length ? "decide" : "review",
+                        ReviewerIndex = index, Versions = [.. versions], Calls = r.Calls + 1 };
+                }
+            }
+            else if (r.Phase == "acceptance-decide")
+            {
+                if (last is null || r.Acceptance is null) throw new DomainException("No acceptance candidate.");
+                var voting = r.Acceptance.VotingLineup();
+                var reviews = last.AcceptanceReviews ?? [];
+                var response = await Call(voting.ProjectManager, "Independently decide whether to accept the candidate. Return only " +
+                    "{\"verdict\":\"approve|revise\",\"score\":0,\"reason\":\"why\",\"actions\":[{\"finding\":0,\"decision\":\"accept|reject\",\"reason\":\"why\",\"fix\":\"specific fix or empty\"}]}. " +
+                    "Address every acceptance finding in order. Do not request research.",
+                    new { context, candidate = last.Candidate, reviews, minimumScore = voting.MinimumScore }, ct);
+                var decision = Parse<WorkDecision>(response);
+                if (decision.Research is not null) throw new DomainException("Acceptance cannot request research.");
+                ValidateDecision(decision, reviews);
+                versions[^1] = last with { AcceptanceDecision = decision };
+                bool approved = decision.Verdict == "approve" && decision.Score >= voting.MinimumScore && WorkVoting.Passes(reviews, voting);
+                int attempts = r.AcceptanceAttempts + 1;
+                bool exhausted = attempts >= voting.MaxRounds || r.Round >= r.Lineup.MaxRounds;
+                next = r with { Phase = approved ? "awaiting-approval" : exhausted ? "exhausted" : "create",
+                    Round = approved || exhausted ? r.Round : r.Round + 1, AcceptanceAttempts = attempts,
+                    Versions = [.. versions], Calls = r.Calls + 1 };
             }
             else
             {
@@ -366,11 +426,31 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 {
                     var approved = decision.Verdict == "approve" && decision.Score >= r.Lineup.MinimumScore &&
                         WorkVoting.Passes(last.Reviews, r.Lineup);
-                    next = r with { Phase = approved ? "awaiting-approval" : r.Round >= r.Lineup.MaxRounds ? "exhausted" : "create",
+                    next = r with { Phase = approved ? r.Acceptance is null ? "awaiting-approval" :
+                            r.Acceptance.Reviewers.Length == 0 ? "acceptance-decide" : "acceptance-review" :
+                            r.Round >= r.Lineup.MaxRounds ? "exhausted" : "create",
+                        AcceptanceReviewerIndex = 0,
                         Round = approved || r.Round >= r.Lineup.MaxRounds ? r.Round : r.Round + 1,
                         Versions = [.. versions], Calls = r.Calls + 1 };
                 }
             }
+            return new(next, await store.Save("editorial-run", id.ToString(), next, revision, ct));
+        }
+        finally { await Release(id, lease); }
+    }
+
+    public async Task<Stored<ProjectWorkRun>> SelectIdeas(Guid id, long revision, int[] indexes, CancellationToken ct)
+    {
+        var lease = await Acquire(id, ct);
+        try
+        {
+            var item = await Get(id, ct); var r = item.Value;
+            if (item.Revision != revision) throw new ConcurrencyException();
+            if (r.Kind != "design" || r.Phase != "create" || r.Versions.Length != 0 || r.Ideas.Length == 0)
+                throw new DomainException("Ideas can only be selected before the first design candidate.");
+            if (indexes is null || indexes.Length > r.Ideas.Length || indexes.Distinct().Count() != indexes.Length ||
+                indexes.Any(i => i < 0 || i >= r.Ideas.Length)) throw new DomainException("Invalid idea selection.");
+            var next = r with { SelectedIdeaIndexes = indexes };
             return new(next, await store.Save("editorial-run", id.ToString(), next, revision, ct));
         }
         finally { await Release(id, lease); }
@@ -448,7 +528,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         _ = Materialize(project.Value, r, text);
         var fork = r with { Id = Guid.NewGuid(), Phase = "review", Round = 1, ReviewerIndex = 0,
             Versions = [new(1, text, [], null)], Calls = 0, CreatedAt = DateTimeOffset.UtcNow,
-            AppliedRevision = null, Message = null, Consultations = null, Research = null, ParentRunId = r.Id, ParentRound = round, PilotStartedAt = null };
+            AppliedRevision = null, Message = null, Consultations = null, Research = null, AcceptanceAttempts = 0, AcceptanceReviewerIndex = 0, ParentRunId = r.Id, ParentRound = round, PilotStartedAt = null };
         return new(fork, await store.Save("editorial-run", fork.Id.ToString(), fork, 0, ct));
     }
 
@@ -470,7 +550,11 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             v.Decision!.Actions.Select(a => new ProjectDecision(r.Id, projectId, r.Kind + " round " + v.Round,
                 a.Decision == "accept" ? "accepted" : "rejected", a.Reason + (string.IsNullOrEmpty(a.Fix) ? "" : " — " + a.Fix),
                 r.CreatedAt, r.Id))));
-        return notes.Concat(decisions).OrderByDescending(x => x.At).Take(100).ToArray();
+        var acceptance = runs.SelectMany(r => r.Versions.Where(v => v.AcceptanceDecision is not null).Select(v =>
+            new ProjectDecision(r.Id, projectId, r.Kind + " acceptance round " + v.Round,
+                v.AcceptanceDecision!.Verdict == "approve" ? "accepted" : "rejected",
+                v.AcceptanceDecision.Reason, r.CreatedAt, r.Id)));
+        return notes.Concat(decisions).Concat(acceptance).OrderByDescending(x => x.At).Take(100).ToArray();
     }
     public async Task<SearchHit[]> Search(Guid projectId, string query, CancellationToken ct)
     {
@@ -489,7 +573,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 matches.Length + terms.Count(t => a.Path.Contains(t, StringComparison.OrdinalIgnoreCase)) * 3);
         }).Where(x => x.Score > 0).OrderByDescending(x => x.Score).ThenBy(x => x.Path, StringComparer.Ordinal).Take(20).ToArray();
     }
-    public async Task<ProjectContext> Context(Guid projectId, string? query, string? featureId, CancellationToken ct)
+    public async Task<ProjectContext> Context(Guid projectId, string? query, string? featureId, CancellationToken ct, bool allowSemantic = true)
     {
         var p = (await factory.Project(projectId, ct)).Value;
         var terms = (query ?? "").ToLowerInvariant().Split([' ', '/', '.', '-', '_'], StringSplitOptions.RemoveEmptyEntries)
@@ -514,7 +598,22 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             "review" => new[] { "src/", "tests/", "reports/", "quality/" },
             _ => Array.Empty<string>()
         };
-        int Relevance(Artifact a) => Score(a.Path) * 4 + Score(Clip(a.Content, 8000)) +
+        var semanticHits = new Dictionary<string, SemanticHit>(StringComparer.Ordinal);
+        string? semanticWarning = null;
+        if (allowSemantic && semantic is not null && !string.IsNullOrWhiteSpace(query) && AiBudgetContext.Current is null &&
+            (await factory.Settings(ct)).Value.UseSemanticContext)
+        {
+            try
+            {
+                var results = await semantic.Search(projectId, query, false, ct);
+                if (results.MissingOrStale.Length > 0) semanticWarning = "Semantic index is missing or stale.";
+                foreach (var hit in results.Hits) semanticHits.TryAdd(hit.Path, hit);
+            }
+            catch (Exception ex) when (ex is DomainException or HttpRequestException or TimeoutException or SemanticProviderException ||
+                ex is TaskCanceledException && !ct.IsCancellationRequested)
+            { semanticWarning = "Semantic search unavailable; using local context."; }
+        }
+        int Relevance(Artifact a) => (semanticHits.TryGetValue(a.Path, out var hit) ? 100 + (int)(hit.Score * 10) : 0) + Score(a.Path) * 4 + Score(Clip(a.Content, 8000)) +
             (preferred.Any(prefix => a.Path.StartsWith(prefix, StringComparison.Ordinal)) ? 5 : 0) -
             (a.Path.StartsWith(".agents/", StringComparison.Ordinal) || a.Path.StartsWith(".specify/", StringComparison.Ordinal) ? 5 : 0);
         var files = new List<ContextFile>(); var remaining = Math.Min(24000, 48000 - summary.Length - features.Length -
@@ -523,12 +622,13 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             .ThenBy(a => a.Path, StringComparer.Ordinal))
         {
             if (remaining < 200 || files.Count >= 12) break;
-            var content = Clip(a.Content, Math.Min(4000, remaining));
-            files.Add(new(a.Path, content, content.Length < a.Content.Length)); remaining -= content.Length + a.Path.Length;
+            int offset = semanticHits.TryGetValue(a.Path, out var match) ? Math.Clamp(match.Offset - 200, 0, a.Content.Length) : 0;
+            var content = Clip(a.Content[offset..], Math.Min(4000, remaining));
+            files.Add(new(a.Path, content, content.Length < a.Content.Length, offset)); remaining -= content.Length + a.Path.Length;
         }
         var chars = summary.Length + features.Length + files.Sum(f => f.Path.Length + f.Content.Length) +
             decisions.Sum(d => d.Topic.Length + d.Reason.Length + 30) + Encode(research).Length;
         return new(summary, features, [.. files], decisions, Math.Max(1, (chars + 3) / 4),
-            files.Count < p.Artifacts.Length || files.Any(f => f.Truncated) || Encode(p.Features).Length > 12000, research);
+            files.Count < p.Artifacts.Length || files.Any(f => f.Truncated) || Encode(p.Features).Length > 12000, research, semanticHits.Count > 0, semanticWarning);
     }
 }

@@ -10,7 +10,7 @@ public sealed class McpGateway(Copilot copilot)
     private static readonly Dictionary<string, string[]> Arguments = new()
     {
         ["read_artifact"] = ["path"], ["search_project"] = ["query"], ["feature_details"] = ["id"],
-        ["compare_version"] = ["revision"], ["context_budget"] = ["query"]
+        ["compare_version"] = ["revision"], ["context_budget"] = ["query"], ["semantic_search"] = ["query", "includeSuite"]
     };
 
     private static object Description(CopilotTool tool)
@@ -24,8 +24,8 @@ public sealed class McpGateway(Copilot copilot)
         }
         foreach (var arg in Arguments.GetValueOrDefault(tool.Id) ?? [])
         {
-            properties[arg] = new { type = arg == "revision" ? "integer" : "string" };
-            if (tool.Id != "context_budget") required.Add(arg);
+            properties[arg] = new { type = arg == "revision" ? "integer" : arg == "includeSuite" ? "boolean" : "string" };
+            if (tool.Id != "context_budget" && arg != "includeSuite") required.Add(arg);
         }
         return new { name = tool.Id, description = tool.Description,
             inputSchema = new { type = "object", properties, required, additionalProperties = false },

@@ -14,6 +14,9 @@ import { RepositoryImport, RepositoryPublish } from './components/RepositoryPane
 import { ResearchPanel } from './components/ResearchPanel';
 import { MergeWorkspace } from './components/MergeWorkspace';
 import { DesignMergeWorkspace } from './components/DesignMergeWorkspace';
+import { CapabilityProbe } from './components/CapabilityProbe';
+import { SemanticWorkspace } from './components/SemanticWorkspace';
+import { ProjectPlatforms } from './components/ProjectPlatforms';
 import { actionsFor, type Stage } from './lib/stages';
 import { apiBase, normalizeApiBase, defaultSettings, download, request, tasks, type Autopilot, type PlanStep, type Feature, type Job, type Project, type Settings, type Stored, type Suite } from './lib/api';
 
@@ -357,8 +360,12 @@ export default function App() {
               {checkpoints.map((c, i) => <p key={i}>{c.task} · {c.roleId} · {c.round} · r{c.projectRevision} · {new Date(c.completedAt).toLocaleString()}</p>)}</details>
           </Card>
           <ResearchPanel key={project.id} projectId={project.id} italian={lang === 'it'}/>
+          <SemanticWorkspace key={project.id} project={project} revision={selected.revision} configured={!!settings.value.embeddingIntegrationId} italian={lang === 'it'}/>
           <ProjectWorkWorkspace project={project} revision={selected.revision} italian={lang === 'it'} running={autopilot?.status === 'running'} requestedRun={workSelection}
             onApplied={() => refreshProject(project.id)}/>
+          {['Draft', 'DesignReady', 'DesignApproved'].includes(project.stage) && project.artifacts.length === 0 &&
+            <ProjectPlatforms key={project.id + ':' + selected.revision} project={project} revision={selected.revision} italian={lang === 'it'}
+              blocked={autopilot?.status === 'running' || autopilot?.status === 'waiting'} onChanged={() => refreshProject(project.id)}/>}
           {['DesignReady', 'DesignApproved'].includes(project.stage) && project.artifacts.length === 0 &&
             <DesignMergeWorkspace project={project} revision={selected.revision} italian={lang === 'it'}
               blocked={autopilot?.status === 'running' || autopilot?.status === 'waiting'}
@@ -449,13 +456,26 @@ export default function App() {
               <label className="check-label"><input type="checkbox" checked={i.nativeTools ?? false} onChange={e => editSettings({ ...settings.value,
                 integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, nativeTools: e.target.checked } : x) })}/>
                 {lang === 'it' ? 'Tool calling nativo' : 'Native tool calling'}</label>
+              <label className="check-label"><input type="checkbox" checked={i.streamingTools ?? false} onChange={e => editSettings({ ...settings.value,
+                integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, streamingTools: e.target.checked } : x) })}/>
+                {lang === 'it' ? 'Streaming strumenti nativo' : 'Native tool streaming'}</label>
+              <label>{lang === 'it' ? 'Modello embedding' : 'Embedding model'}<Input value={i.embeddingModel ?? ''} onChange={e => editSettings({ ...settings.value, integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, embeddingModel: e.target.value || null } : x) })}/></label>
               <label>API version (Azure)<Input value={i.apiVersion ?? ''} onChange={e => editSettings({ ...settings.value, integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, apiVersion: e.target.value } : x) })}/></label>
-              {(['maxRetries', 'maxInputTokens', 'maxOutputTokens', 'inputPricePerMillion', 'outputPricePerMillion'] as const).map(field => <label key={field}>{field}
+              {(['maxRetries', 'maxInputTokens', 'maxOutputTokens', 'inputPricePerMillion', 'outputPricePerMillion', 'embeddingPricePerMillion'] as const).map(field => <label key={field}>{field}
                 <Input type="number" min={0} step="any" value={i[field] ?? ''} onChange={e => editSettings({ ...settings.value,
                   integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, [field]: e.target.value === '' ? (field === 'maxRetries' ? 0 : null) : Number(e.target.value) } : x) })}/></label>)}
               <Button variant="ghost" size="sm" onClick={() => editSettings({ ...settings.value, integrations: settings.value.integrations.filter((_, k) => k !== index) })}>{t.remove}</Button>
             </div>)}
             <Button variant="secondary" size="sm" onClick={() => editSettings({ ...settings.value, integrations: [...settings.value.integrations, { id: '', baseUrl: 'https://api.openai.com/v1', model: '', secretId: '' }] })}><Icon name="plus" size={15}/>{t.add}</Button>
+            <CapabilityProbe integrations={settings.value.integrations} revision={settings.revision} italian={lang === 'it'} connected={connected}/>
+            <h3>{lang === 'it' ? 'Contesto semantico' : 'Semantic context'}</h3>
+            <label>{lang === 'it' ? 'Integrazione embedding' : 'Embedding integration'}<select className="ui-input" value={settings.value.embeddingIntegrationId ?? ''} onChange={e => editSettings({ ...settings.value, embeddingIntegrationId: e.target.value || null, useSemanticContext: e.target.value ? settings.value.useSemanticContext : false })}>
+              <option value="">{lang === 'it' ? 'Nessuna' : 'None'}</option>
+              {settings.value.integrations.filter(i => i.embeddingModel && i.id).map(i => <option key={i.id} value={i.id}>{i.id}</option>)}
+            </select></label>
+            <label className="check-label"><input type="checkbox" disabled={!settings.value.embeddingIntegrationId} checked={settings.value.useSemanticContext ?? false}
+              onChange={e => editSettings({ ...settings.value, useSemanticContext: e.target.checked })}/>
+              {lang === 'it' ? 'Usa ricerca semantica nei task AI (può inviare query al provider e generare costi)' : 'Use semantic search in AI tasks (may send queries to the provider and incur costs)'}</label>
             <h3>{t.routes}</h3><p>Integration IDs in priority order, separated by commas.</p>
             {tasks.map(task => <label className="route-row" key={task}><span>{task}</span><PriorityInput key={task + settings.revision} label={task + ' AI priority'} value={(settings.value.routes[task] ?? []).map(r => r.integrationId).join(', ')} onChange={text => editSettings({ ...settings.value, routes: { ...settings.value.routes, [task]: text.split(',').map(s => s.trim()).filter(Boolean).map(integrationId => ({ integrationId })) } })}/></label>)}
             <h3>{t.roles}</h3>{settings.value.roles.map((role, index) => <div className="role-row" key={index}>

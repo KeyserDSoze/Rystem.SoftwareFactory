@@ -99,7 +99,7 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
                 return session with { Status = "waiting", Message = "Review and apply work run " + run.Value.Id + ", then resume." };
             await work.Apply(run.Value.Id, run.Revision, ct);
         }
-        else if (run.Value.Phase is "brainstorm" or "consult" or "create" or "review" or "decide")
+        else if (run.Value.Phase is "brainstorm" or "consult" or "create" or "review" or "decide" or "acceptance-review" or "acceptance-decide")
         {
             var completed = (await store.List<AiCheckpoint>("ai-checkpoint", ct))
                 .Count(x => x.Value.ProjectId == session.ProjectId && x.Value.CompletedAt >= session.StartedAt);

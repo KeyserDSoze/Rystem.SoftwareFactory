@@ -41,10 +41,26 @@ public sealed record SoftwareProject(
             string.IsNullOrWhiteSpace(brief) || brief.Length > 12000)
             throw new DomainException("A name and brief are required within the allowed length.");
         var selected = platforms ?? ["dotnet", "react"];
-        string[] supported = ["dotnet", "react", "ios", "android", "unreal", "blender"];
-        if (selected.Length == 0 || selected.Distinct().Count() != selected.Length || selected.Any(p => !supported.Contains(p)))
-            throw new DomainException("Select at least one supported platform.");
+        ValidatePlatforms(selected);
         return new(id, name.Trim(), brief.Trim(), suiteId, ProjectStage.Draft, selected, [], [], null, null);
+    }
+
+    public static readonly string[] SupportedPlatforms = ["dotnet", "react", "ios", "android", "unreal", "blender"];
+
+    private static void ValidatePlatforms(string[] selected)
+    {
+        if (selected is null || selected.Length == 0 || selected.Distinct().Count() != selected.Length ||
+            selected.Any(p => !SupportedPlatforms.Contains(p)))
+            throw new DomainException("Select at least one supported platform.");
+    }
+
+    public SoftwareProject SetPlatforms(string[] platforms)
+    {
+        if (Stage is not (ProjectStage.Draft or ProjectStage.DesignReady or ProjectStage.DesignApproved) || Artifacts.Length != 0)
+            throw new DomainException("Change platforms before scaffolding.");
+        ValidatePlatforms(platforms);
+        return this with { Platforms = platforms, Stage = Features.Length == 0 ? ProjectStage.Draft : ProjectStage.DesignReady,
+            Red = null, Green = null, Review = null };
     }
 
     private void Require(ProjectStage stage)
@@ -227,7 +243,8 @@ public sealed record SoftwareSuite(Guid Id, string Name)
 
 public sealed record AiIntegration(string Id, string BaseUrl, string Model, string SecretId,
     string Provider = "openai-compatible", string? ApiVersion = null, int? MaxInputTokens = null,
-    int? MaxOutputTokens = null, double? InputPricePerMillion = null, double? OutputPricePerMillion = null, int MaxRetries = 0, bool NativeTools = false);
+    int? MaxOutputTokens = null, double? InputPricePerMillion = null, double? OutputPricePerMillion = null, int MaxRetries = 0, bool NativeTools = false,
+    string? EmbeddingModel = null, double? EmbeddingPricePerMillion = null, bool StreamingTools = false);
 public sealed record RouteTarget(string IntegrationId);
 public sealed record RoleProfile(string Id, string Instructions, string Task, RouteTarget[]? Targets = null,
     bool IncludeInDefaultSquads = true);
@@ -235,17 +252,23 @@ public sealed record SquadProfile(string Id, string Task, string[] RoleIds, int 
 public sealed record ProjectTeamProfile(string Kind, string CreatorRoleId, string[] ReviewerRoleIds,
     string ProjectManagerRoleId, int MaxRounds = 2, double MinimumScore = 7,
     Dictionary<string, double>? CriteriaTargets = null, double? MinimumReviewerAverage = null, int MinimumReviewerVotes = 0,
-    string[]? ConsultantRoleIds = null, int MaxResearchRequests = 0)
+    string[]? ConsultantRoleIds = null, int MaxResearchRequests = 0,
+    ProjectAcceptanceProfile? Acceptance = null, ProjectWorkBudget? Budget = null)
 {
     // Read older settings without emitting the retired field.
     [JsonPropertyName("directorRoleId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LegacyManagerRoleId { get => null; init { if (value is not null) ProjectManagerRoleId = value; } }
 }
+public sealed record ProjectAcceptanceProfile(string[] ReviewerRoleIds, string ProjectManagerRoleId,
+    int MaxRounds = 2, double MinimumScore = 7, Dictionary<string, double>? CriteriaTargets = null,
+    double? MinimumReviewerAverage = null, int MinimumReviewerVotes = 0);
+public sealed record ProjectWorkBudget(int? MaxCalls = null, double? MaxCostUsd = null, int? MaxMinutes = null);
 public sealed record FactorySettings(
     string Language, AiIntegration[] Integrations,
     Dictionary<string, RouteTarget[]> Routes, RoleProfile[] Roles, SquadProfile[]? Squads = null,
     string[]? CopilotDisabledTools = null, ProjectTeamProfile[]? ProjectTeamProfiles = null,
-    ProjectTeamPreset[]? ProjectTeamPresets = null, Dictionary<string, string>? ProjectTeamDefaults = null)
+    ProjectTeamPreset[]? ProjectTeamPresets = null, Dictionary<string, string>? ProjectTeamDefaults = null,
+    string? EmbeddingIntegrationId = null, bool UseSemanticContext = false)
 {
     [JsonPropertyName("editorialProfiles"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ProjectTeamProfile[]? LegacyTeamProfiles { get => null; init { if (value is not null) ProjectTeamProfiles = value; } }
@@ -272,12 +295,17 @@ public sealed record FactorySettings(
                 string.IsNullOrWhiteSpace(integration.Model) || string.IsNullOrWhiteSpace(integration.SecretId) ||
                 integration.Provider is not ("openai-compatible" or "azure-openai" or "github-models") ||
                 (integration.Provider == "azure-openai" && string.IsNullOrWhiteSpace(integration.ApiVersion)) ||
+                (integration.EmbeddingModel is not null && (string.IsNullOrWhiteSpace(integration.EmbeddingModel) || integration.EmbeddingModel.Length > 200)) ||
+                integration.EmbeddingPricePerMillion is double ep && (!double.IsFinite(ep) || ep is < 0 or > 100000) ||
                 integration.MaxRetries is < 0 or > 3 || integration.MaxInputTokens is <= 0 or > 10_000_000 || integration.MaxOutputTokens is <= 0 or > 1_000_000 ||
                 integration.InputPricePerMillion is double ip && (!double.IsFinite(ip) || ip is < 0 or > 100_000) ||
                 integration.OutputPricePerMillion is double op && (!double.IsFinite(op) || op is < 0 or > 100_000) ||
                 !Uri.TryCreate(integration.BaseUrl, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
                 uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
                 throw new DomainException("Integrations require unique IDs, HTTPS URLs, models and secret IDs.");
+        if (EmbeddingIntegrationId is not null && !Integrations.Any(i => i.Id == EmbeddingIntegrationId && !string.IsNullOrWhiteSpace(i.EmbeddingModel)))
+            throw new DomainException("Select an integration with an embedding model.");
+        if (UseSemanticContext && EmbeddingIntegrationId is null) throw new DomainException("Semantic context requires an embedding integration.");
         foreach (var (task, targets) in Routes)
             if (!Tasks.Contains(task) || targets is null || targets.Any(t => t is null || !ids.Contains(t.IntegrationId)))
                 throw new DomainException("Routes must reference existing integrations and known tasks.");
@@ -312,6 +340,26 @@ public sealed record FactorySettings(
             p.MaxRounds is < 1 or > 5 || !double.IsFinite(p.MinimumScore) || p.MinimumScore is < 0 or > 10) ||
             profiles.Select(p => p.Kind).Distinct().Count() != profiles.Length)
             throw new DomainException("Project team profiles require valid roles, unique kinds, one to five rounds and a score from 0 to 10.");
+        foreach (var profile in profiles)
+        {
+            if (profile.Budget is { } budget && (budget.MaxCalls is < 1 or > 1000 ||
+                budget.MaxCostUsd is double cost && (!double.IsFinite(cost) || cost <= 0 || cost > 100000) ||
+                budget.MaxMinutes is < 1 or > 1440))
+                throw new DomainException("Invalid project team budget.");
+            if (profile.Acceptance is not { } a) continue;
+            if (a.ReviewerRoleIds is null || a.ReviewerRoleIds.Length > 6 ||
+                a.ReviewerRoleIds.Distinct().Count() != a.ReviewerRoleIds.Length ||
+                a.ReviewerRoleIds.Any(id => !Roles.Any(r => r.Id == id)) ||
+                !Roles.Any(r => r.Id == a.ProjectManagerRoleId) || a.MaxRounds is < 1 or > 5 ||
+                !double.IsFinite(a.MinimumScore) || a.MinimumScore is < 0 or > 10 ||
+                a.MinimumReviewerVotes < 0 || a.MinimumReviewerVotes > a.ReviewerRoleIds.Length ||
+                a.MinimumReviewerAverage is double avg && (!double.IsFinite(avg) || avg is < 0 or > 10) ||
+                (a.MinimumReviewerVotes > 0 && a.MinimumReviewerAverage is null) ||
+                (a.ReviewerRoleIds.Length == 0 && (a.MinimumReviewerAverage.HasValue || (a.CriteriaTargets?.Count ?? 0) > 0)) ||
+                (a.CriteriaTargets?.Count ?? 0) > 20 || (a.CriteriaTargets ?? new()).Any(c =>
+                    string.IsNullOrWhiteSpace(c.Key) || c.Key.Length > 80 || !double.IsFinite(c.Value) || c.Value is < 0 or > 10))
+                throw new DomainException("Invalid acceptance team or thresholds.");
+        }
         if (ProjectTeamPresets is not null || ProjectTeamDefaults is not null) ProjectTeamPresetRules.Validate(this);
     }
 }

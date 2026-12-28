@@ -87,6 +87,25 @@ public sealed class CopilotTests
     }
 
     [Fact]
+    public async Task PlatformProposalRequiresApprovalAndCanBeUndone()
+    {
+        var store = new MemoryDocumentStore();
+        var ai = new ScriptedAi("""{"tool":"propose_platforms","args":{"platforms":["dotnet","react"]}}""");
+        var factory = new FactoryService(store, ai, new Replicas());
+        var queue = new VerificationQueue(store, factory);
+        var copilot = new Copilot(store, factory, queue, new Autopilot(store, factory, queue), ai);
+        var project = await factory.Create("App", "Brief", null, ["dotnet"], default);
+        await copilot.Turn(new("project", project.Value.Id, null), null, "Add React", default);
+        var proposal = Assert.Single(await copilot.Proposals(project.Value.Id, default));
+        Assert.Equal(["dotnet", "react"], proposal.AfterPlatforms!);
+        Assert.Equal(["dotnet"], (await factory.Project(project.Value.Id, default)).Value.Platforms);
+        var applied = await copilot.Decide(proposal.Id, false, false, default);
+        Assert.Equal(["dotnet", "react"], applied.Value.Platforms);
+        var undone = await copilot.Decide(proposal.Id, true, false, default);
+        Assert.Equal(["dotnet"], undone.Value.Platforms);
+    }
+
+    [Fact]
     public async Task RouteProposalPreservesOtherTasksAndRequiresApproval()
     {
         var store = new MemoryDocumentStore();

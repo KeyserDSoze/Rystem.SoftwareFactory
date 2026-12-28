@@ -53,7 +53,7 @@ Before scaffolding, fork a ready or approved design and preview a three-way
 merge. Independent top-level feature subtrees merge automatically. Concurrent
 changes to the same subtree and incompatible feature ordering require a choice.
 The merged design is validated for dependencies and flow references, and
-approval is reset. Platform changes require manual reconciliation.
+approval is reset. Independent platform changes merge automatically. If the combined selection is empty, choose a platform set explicitly.
 
 After scaffolding, file forks support three-way line merges. Resolve overlapping
 changes explicitly. Merge tests and verify red before merging implementation.
@@ -66,3 +66,11 @@ project content and require the same access and retention controls as projects.
 Existing stored runs and settings can still be read. The API retains the old
 route aliases for existing clients. New responses use the project-team field
 names, including `projectManager` and `projectTeamProfiles`.
+
+## Brainstorming selection
+
+Before the first design candidate, pause Autopilot and select the ideas to
+include. All ideas are used by default. Saving a selection checks the work
+revision. Candidate forks remain available for alternative designs.
+
+See [semantic context](semantic-context.md) for optional indexed retrieval.

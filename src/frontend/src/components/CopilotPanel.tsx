@@ -1,13 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { request, type Feature, type Project, type Stored } from '../lib/api';
+import { request, streamCopilot, type Feature, type Project, type Stored } from '../lib/api';
 import { Button } from './ui/button';
+import { CopilotVoice } from './CopilotVoice';
 import { Textarea } from './ui/input';
 
 type Context = { page: string; projectId: string | null; artifactPath: string | null };
 type Message = { role: string; text: string; tools: string[]; proposalId?: string | null };
 type Session = { id: string; messages: Message[]; updatedAt: string };
 type Proposal = { id: string; description: string; status: string; beforeStage: string; afterStage: string;
-  beforeFeatures: Feature[]; afterFeatures: Feature[]; changes: { path: string; before: string | null; after: string }[] };
+  beforeFeatures: Feature[]; afterFeatures: Feature[]; beforePlatforms?: string[]; afterPlatforms?: string[]; changes: { path: string; before: string | null; after: string }[] };
 type TeamProposal = { id: string; status: string; beforeRoles: unknown[]; afterRoles: unknown[];
   beforeSquads: unknown[]; afterSquads: unknown[]; beforeRoutes?: unknown; afterRoutes?: unknown };
 export type Tool = { id: string; scope: string; description: string; arguments: string; proposes: boolean };
@@ -24,6 +25,9 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [streamAvailable, setStreamAvailable] = useState(false);
+  const [streaming, setStreaming] = useState(false);
+  const [delta, setDelta] = useState('');
   const [reload, setReload] = useState(0);
   const { page, projectId, artifactPath } = context;
   const tr = (en: string, it: string) => italian ? it : en;
@@ -31,6 +35,7 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
     let active = true;
     setSession(null); setSessions([]); setProposals([]); setTeams([]); setError(''); setMessage('');
     if (connected) {
+      void request<boolean>('/copilot/stream-available').then(x => { if (active) setStreamAvailable(x === true); }).catch(() => {});
       void request<{ suggestionsEn?: string[]; suggestionsIt?: string[] }>('/copilot/pages/' + page)
         .then(p => { if (active) setSuggestions((italian ? p.suggestionsIt : p.suggestionsEn) ?? []); }).catch(() => {});
       const query = new URLSearchParams({ page, ...(projectId ? { projectId } : {}) });
@@ -53,10 +58,13 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
     if (!message.trim() || busy) return;
     setBusy(true); setError('');
     try {
-      const result = await request<Stored<Session>>('/copilot/turn', 'POST', { context, sessionId: session?.id ?? null, message });
+      const body = { context, sessionId: session?.id ?? null, message };
+      setDelta('');
+      const result = streaming && streamAvailable ? await streamCopilot<Session>(body, text => setDelta(old => old + text)) :
+        await request<Stored<Session>>('/copilot/turn', 'POST', body);
       setSession(result.value); setSessions(old => [result.value, ...old.filter(s => s.id !== result.value.id)]); setMessage('');
     } catch (e) { setError(e instanceof Error ? e.message : 'Copilot request failed.'); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setDelta(''); }
   };
   const decide = async (id: string, undo: boolean, reject: boolean) => {
     setBusy(true); setError('');
@@ -98,7 +106,7 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
             {proposal && <div className="proposal"><strong>{proposal.description}</strong><p>{proposal.beforeStage} → {proposal.afterStage}</p>
               <details><summary>{tr('Preview changes', 'Anteprima modifiche')}</summary>
                 <pre>{JSON.stringify(proposal.changes.length ? proposal.changes :
-                  { before: proposal.beforeFeatures, after: proposal.afterFeatures }, null, 2)}</pre></details>
+                  { before: { features: proposal.beforeFeatures, platforms: proposal.beforePlatforms }, after: { features: proposal.afterFeatures, platforms: proposal.afterPlatforms } }, null, 2)}</pre></details>
               <div className="action-row">{proposal.status === 'pending' && <>
                 <Button size="sm" disabled={busy} onClick={() => void decide(proposal.id, false, false)}>{tr('Apply', 'Applica')}</Button>
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => void decide(proposal.id, false, true)}>{tr('Reject', 'Rifiuta')}</Button>
@@ -116,10 +124,15 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
           </div>;
         })}
       </div>
+      {busy && delta && <div className="copilot-message assistant" role="status">{delta}</div>}
+      {streamAvailable && <label className="check-label"><input type="checkbox" checked={streaming} disabled={busy}
+        onChange={e => setStreaming(e.target.checked)}/>{tr('Stream replies', 'Risposte in streaming')}</label>}
       {error && <div className="alert error" role="alert">{error}<Button variant="ghost" size="sm" onClick={() => setReload(x => x + 1)}>↻</Button></div>}
       <form className="copilot-form" onSubmit={e => void send(e)}>
         <Textarea aria-label="Copilot message" maxLength={8000} value={message} onChange={e => setMessage(e.target.value)}
           placeholder={tr('Ask Copilot…', 'Chiedi a Copilot…')} required/>
+        <CopilotVoice italian={italian} disabled={busy} onTranscript={text => setMessage(old => (old.trimEnd() + ' ' + text).trim().slice(0, 8000))}
+          reply={session?.messages.filter(m => m.role !== 'user').at(-1)?.text ?? ''}/>
         <Button disabled={busy || !message.trim()}>{busy ? '…' : tr('Send', 'Invia')}</Button>
       </form>
     </>}

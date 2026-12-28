@@ -106,3 +106,23 @@ decline the request. Resume Autopilot after resolving the request.
 
 Public search requires an optional server-side Brave Search key. Sources
 can also be entered manually. Search snippets require human verification.
+
+## Acceptance teams and budgets
+
+In AI teams, expand a reusable preset to configure its acceptance team and
+budget. The project manager decides after the independent reviewers. The work
+session shows the acceptance decision and cost reservations when applicable.
+Before the first design candidate, you can select brainstorming ideas in the
+work session. Pause Autopilot before saving a selection.
+
+## Semantic code search
+
+Configure an embedding model in Settings and select its integration. In a
+project, build the index after reviewing the data sent to the provider.
+Search can include current indexes in the same software suite. Enable semantic
+context in Settings to use it in AI tasks. Rebuild the index after changes.
+
+![Semantic code search](../images/semantic-en.png)
+
+Copilot supports browser dictation and read-aloud where available. Dictation
+fills the message for review before sending.

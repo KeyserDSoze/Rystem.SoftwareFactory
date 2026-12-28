@@ -19,5 +19,14 @@ rejected. A project selection is revision checked. Runs retain the resolved
 lineup from their start, including when a preset later changes. If a selected
 preset is removed, update the project selection before starting new work.
 
-The current model has one iterative team per activity. Separate create and
-acceptance teams, and per-activity budget controls, remain future parity work.
+A preset can define a separate acceptance team with its own reviewers, project
+manager, score thresholds and round limit. After creation approval, acceptance
+reviews the candidate and can return it for revision. Either round limit can
+end the run. The resolved acceptance team is frozen when the run starts.
+
+Optional budgets limit logical AI calls, elapsed minutes and estimated USD
+cost. Time is checked before each step. Cost budgets require explicit input and
+output token caps and prices for each provider target. Each retry or fallback
+reserves its maximum configured cost. Unknown outcomes retain the reservation.
+Actual costs rely on provider reports and configured prices. View reservations
+in the work session. Budgeted runs use local context without embedding calls.

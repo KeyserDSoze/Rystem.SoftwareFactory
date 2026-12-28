@@ -22,7 +22,7 @@ test('Design conflicts require a project manager choice and reset approval', asy
         changes: [{ id: 'stock', base: feature, ours: { ...feature, name: 'Local' }, theirs: { ...feature, name: 'Incoming' }, merged: null, conflict: true }] };
     } else if (path.endsWith('/design/merge')) {
       expect(route.request().postDataJSON()).toEqual({ revision: 3, sourceId: fork, sourceRevision: 2,
-        resolutions: [{ id: 'stock', choice: 'theirs' }], orderChoice: null });
+        resolutions: [{ id: 'stock', choice: 'theirs' }], orderChoice: null, platformChoice: null });
       applied = true; result = { ...project, revision: 4, value: { ...project.value, stage: 'DesignReady' } };
     }
     await route.fulfill({ json: result });

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { type ProjectTeamPatch, type ProjectTeamPreset, type ProjectWorkKind, type Settings } from '../lib/api';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
+import { PresetExtras } from './PresetExtras';
 
 export const teamKinds: ProjectWorkKind[] = ['design', 'scaffold', 'tests', 'code', 'review'];
 const fields: (keyof ProjectTeamPatch)[] = ['CreatorRoleId', 'ReviewerRoleIds', 'ProjectManagerRoleId', 'MaxRounds',
@@ -35,6 +36,8 @@ export function TeamPresets({ value, onChange, italian }: {
     const values = Object.fromEntries(Object.entries(p.overrides).filter(([, v]) => v !== null && v !== undefined));
     const result = { ...(parent ? inherited(parent, visited) : {}), ...values } as ProjectTeamPatch;
     if (p.overrides.clearReviewerAverage) result.minimumReviewerAverage = null;
+    if (p.overrides.clearAcceptance) result.acceptance = null;
+    if (p.overrides.clearBudget) result.budget = null;
     return result;
   }
   function patchField(p: ProjectTeamPreset, field: keyof ProjectTeamPatch, data: unknown) {
@@ -119,6 +122,8 @@ export function TeamPresets({ value, onChange, italian }: {
             </div>)}
         </div>;
       })}
+      <PresetExtras value={inherited(p)} overrides={p.overrides} roles={value.roles} italian={italian}
+        onChange={overrides => update(p.id, { overrides })}/>
       <div className="action-row"><Button variant="secondary" disabled={presets.length >= 100} onClick={() => add(p.kind, p.id)}>
         {tr('Add variation', 'Aggiungi variante')}</Button>
         <Button variant="ghost" disabled={presets.some(x => x.baseId === p.id) || Object.values(value.projectTeamDefaults ?? {}).includes(p.id)}

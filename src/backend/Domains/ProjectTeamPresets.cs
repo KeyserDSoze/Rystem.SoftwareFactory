@@ -6,7 +6,9 @@ public sealed record ProjectTeamPatch(
     string? CreatorRoleId = null, string[]? ReviewerRoleIds = null, string? ProjectManagerRoleId = null,
     int? MaxRounds = null, double? MinimumScore = null, Dictionary<string, double>? CriteriaTargets = null,
     double? MinimumReviewerAverage = null, int? MinimumReviewerVotes = null,
-    string[]? ConsultantRoleIds = null, int? MaxResearchRequests = null, bool ClearReviewerAverage = false)
+    string[]? ConsultantRoleIds = null, int? MaxResearchRequests = null, bool ClearReviewerAverage = false,
+    ProjectAcceptanceProfile? Acceptance = null, bool ClearAcceptance = false,
+    ProjectWorkBudget? Budget = null, bool ClearBudget = false)
 {
     public ProjectTeamProfile Apply(ProjectTeamProfile p) => p with
     {
@@ -19,7 +21,9 @@ public sealed record ProjectTeamPatch(
         MinimumReviewerAverage = ClearReviewerAverage ? null : MinimumReviewerAverage ?? p.MinimumReviewerAverage,
         MinimumReviewerVotes = MinimumReviewerVotes ?? p.MinimumReviewerVotes,
         ConsultantRoleIds = ConsultantRoleIds ?? p.ConsultantRoleIds,
-        MaxResearchRequests = MaxResearchRequests ?? p.MaxResearchRequests
+        MaxResearchRequests = MaxResearchRequests ?? p.MaxResearchRequests,
+        Acceptance = ClearAcceptance ? null : Acceptance ?? p.Acceptance,
+        Budget = ClearBudget ? null : Budget ?? p.Budget
     };
 }
 
@@ -43,6 +47,9 @@ public static class ProjectTeamPresetRules
             var preset = presets.FirstOrDefault(p => p is not null && p.Id == id && p.Kind == kind)
                 ?? throw new DomainException("Team preset is missing or belongs to another activity: " + id);
             if (preset.Overrides is null) throw new DomainException("Team preset overrides are required.");
+            if (preset.Overrides.ClearAcceptance && preset.Overrides.Acceptance is not null ||
+                preset.Overrides.ClearBudget && preset.Overrides.Budget is not null)
+                throw new DomainException("Choose a team or budget override, or clear it.");
             if (preset.Overrides.ClearReviewerAverage && preset.Overrides.MinimumReviewerAverage.HasValue)
                 throw new DomainException("Choose a reviewer average or clear it.");
             chain.Add(preset); id = preset.BaseId;

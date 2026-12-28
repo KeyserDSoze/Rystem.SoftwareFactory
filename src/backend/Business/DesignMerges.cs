@@ -4,8 +4,10 @@ using System.Text.Json;
 namespace Factory.Business;
 
 public sealed record DesignChange(string Id, Feature? Base, Feature? Ours, Feature? Theirs, Feature? Merged, bool Conflict);
+public sealed record PlatformMerge(string[] Base, string[] Ours, string[] Theirs, string[] Merged, bool Conflict, bool Changed);
 public sealed record DesignMergePreview(long TargetRevision, Guid SourceId, long SourceRevision, long BaseRevision,
-    DesignChange[] Changes, string[] Order, string[] OursOrder, string[] TheirsOrder, bool OrderConflict, bool OrderChanged);
+    DesignChange[] Changes, string[] Order, string[] OursOrder, string[] TheirsOrder, bool OrderConflict, bool OrderChanged,
+    PlatformMerge Platforms);
 public sealed record DesignResolution(string Id, string Choice);
 
 // Top-level features include their subtrees. Concurrent edits within a subtree
@@ -48,9 +50,15 @@ public sealed class DesignMerges(IDocumentStore store, FactoryService factory)
         var target = await factory.Project(targetId, ct); var source = await factory.Project(sourceId, ct);
         if (source.Revision != sourceRevision) throw new ConcurrencyException();
         Editable(target.Value); Editable(source.Value);
-        if (!Equal(target.Value.Platforms, fork.Base.Platforms) || !Equal(source.Value.Platforms, fork.Base.Platforms))
-            throw new DomainException("Reconcile platform changes before merging the design.");
         return (target, source, fork);
+    }
+    private static PlatformMerge MergePlatforms(string[] basis, string[] ours, string[] theirs)
+    {
+        // Each platform is a membership decision. Independent additions and removals commute.
+        var b = basis.ToHashSet(); var o = ours.ToHashSet(); var t = theirs.ToHashSet();
+        var merged = SoftwareProject.SupportedPlatforms.Where(p => o.Contains(p) == b.Contains(p) ? t.Contains(p) : o.Contains(p)).ToArray();
+        bool conflict = merged.Length == 0;
+        return new(basis, ours, theirs, merged, conflict, conflict || !o.SetEquals(merged));
     }
     private static DesignMergePreview PreviewFiles(Stored<SoftwareProject> target, Stored<SoftwareProject> source, ProjectFork fork)
     {
@@ -74,7 +82,8 @@ public sealed class DesignMerges(IDocumentStore store, FactoryService factory)
         var theirsOrder = source.Value.Features.Select(f => f.Id).ToArray();
         var order = (theirsMoved && !oursMoved ? theirsOrder.Concat(oursOrder) : oursOrder.Concat(theirsOrder)).Distinct().ToArray();
         return new(target.Revision, source.Value.Id, source.Revision, fork.BaseRevision, [.. changes],
-            order, oursOrder, theirsOrder, orderConflict, (theirsMoved && !oursMoved) || orderConflict);
+            order, oursOrder, theirsOrder, orderConflict, (theirsMoved && !oursMoved) || orderConflict,
+            MergePlatforms(fork.Base.Platforms, target.Value.Platforms, source.Value.Platforms));
     }
     public async Task<DesignMergePreview> Preview(Guid targetId, Guid sourceId, long sourceRevision, CancellationToken ct)
     {
@@ -82,7 +91,7 @@ public sealed class DesignMerges(IDocumentStore store, FactoryService factory)
         return PreviewFiles(target, source, fork);
     }
     public async Task<Stored<SoftwareProject>> Apply(Guid targetId, long revision, Guid sourceId, long sourceRevision,
-        DesignResolution[] resolutions, string? orderChoice, CancellationToken ct)
+        DesignResolution[] resolutions, string? orderChoice, CancellationToken ct, string? platformChoice = null)
     {
         var (target, source, fork) = await Inputs(targetId, sourceId, sourceRevision, ct);
         if (target.Revision != revision) throw new ConcurrencyException();
@@ -94,7 +103,8 @@ public sealed class DesignMerges(IDocumentStore store, FactoryService factory)
             !preview.Changes.Any(c => c.Id == r.Id && c.Conflict)) ||
             resolutions.Select(r => r.Id).Distinct().Count() != resolutions.Length ||
             preview.Changes.Any(c => c.Conflict && !resolutions.Any(r => r.Id == c.Id)) ||
-            (preview.OrderConflict && orderChoice is not ("ours" or "theirs")))
+            (preview.OrderConflict && orderChoice is not ("ours" or "theirs")) ||
+            (preview.Platforms.Conflict && platformChoice is not ("ours" or "theirs" or "base")))
             throw new DomainException("Resolve each conflicting feature and order explicitly.");
         var features = target.Value.Features.ToDictionary(f => f.Id);
         foreach (var change in preview.Changes)
@@ -108,12 +118,17 @@ public sealed class DesignMerges(IDocumentStore store, FactoryService factory)
         var order = preview.OrderConflict && orderChoice == "theirs"
             ? preview.TheirsOrder.Concat(preview.OursOrder).Distinct().ToArray() : preview.Order;
         var merged = order.Where(features.ContainsKey).Select(id => features[id]).ToArray();
-        if (Equal(merged, target.Value.Features)) throw new DomainException("There are no design changes to apply.");
+        var platforms = preview.Platforms.Conflict ? platformChoice switch
+        {
+            "ours" => preview.Platforms.Ours, "theirs" => preview.Platforms.Theirs, _ => preview.Platforms.Base
+        } : preview.Platforms.Merged;
+        if (Equal(merged, target.Value.Features) && target.Value.Platforms.ToHashSet().SetEquals(platforms))
+            throw new DomainException("There are no design changes to apply.");
         var updated = await factory.Change(targetId, revision,
-            p => (p with { Stage = ProjectStage.DesignReady }).SetDesign(merged) with { Red = null, Green = null, Review = null }, ct);
+            p => p.SetPlatforms(platforms).SetDesign(merged) with { Red = null, Green = null, Review = null }, ct);
         await store.Save("design-merge", Guid.NewGuid().ToString(),
             new { TargetId = targetId, TargetRevision = revision, SourceId = sourceId, SourceRevision = sourceRevision,
-                fork.BaseRevision, Resolutions = resolutions, OrderChoice = orderChoice, At = DateTimeOffset.UtcNow }, 0, ct);
+                fork.BaseRevision, Resolutions = resolutions, OrderChoice = orderChoice, PlatformChoice = platformChoice, At = DateTimeOffset.UtcNow }, 0, ct);
         return updated;
     }
 }
