@@ -11,7 +11,7 @@ test('installation portal selects a platform release and supports manual selecti
   await page.locator('#arch').selectOption('arm64');
   await expect(page.getByRole('link', { name: /Download software-factory-local-win-arm64/ }))
     .toHaveAttribute('href', 'https://example.test/windows.zip');
-  await expect(page.locator('#command')).toContainText('Factory.Local.exe install');
+  await expect(page.locator('#command')).toContainText('install.ps1');
   await page.getByRole('button', { name: 'Italiano' }).click();
   await expect(page.getByRole('heading', { name: 'Installa Software Factory sul PC' })).toBeVisible();
 });

@@ -30,9 +30,10 @@
   <p id="release" role="status">Checking releases…</p>
   <p><a id="all" href="https://github.com/KeyserDSoze/Rystem.SoftwareFactory/releases">All releases and checksums</a></p>
   <h2 id="steps-title">Installation</h2>
+  <p id="script-links"><a href="./install.ps1" download>Windows PowerShell</a> · <a href="./install.sh" download>macOS / Linux shell</a></p>
   <ol id="steps"></ol>
   <pre id="command"></pre>
-  <p id="note">Docker with Compose must be installed and running. The first startup downloads and builds container images. Verify the SHA256 checksum in the release before installing.</p>
+  <p id="note">The scripts install missing Docker prerequisites with your approval. The first startup downloads and builds container images. Review the script and verify the release checksum before installing.</p>
   <p id="privacy"><small>The installer registers a per-user login startup. Add <code>--allow-pages</code> to permit this GitHub Pages origin to connect to the local API. The local workspace works without Pages.</small></p>
 </main>
 <script src="./install.js" defer></script>

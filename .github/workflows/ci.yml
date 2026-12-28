@@ -72,3 +72,29 @@ jobs:
           python3 tests/integration/deployment-smoke.py http://127.0.0.1:15173
       - if: always()
         run: docker compose down -v
+
+  bootstrap:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell installer
+        if: runner.os != 'Windows'
+        run: |
+          sh -n src/frontend/public/install.sh
+          sh src/frontend/public/install.sh --help
+      - name: Check PowerShell installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$pwd/src/frontend/public/install.ps1", [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count) { $errors | Write-Error; exit 1 }
+          ./src/frontend/public/install.ps1 -Help
+      - name: Test shell bootstrap
+        if: runner.os == 'Linux'
+        run: python3 -m unittest discover -s tests/local-client -p test_bootstrap.py -v

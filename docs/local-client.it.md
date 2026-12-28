@@ -5,6 +5,8 @@ su loopback e gestisce le verifiche .NET e React in container isolati.
 Per iOS, Android, Unreal e Blender serve un worker nativo configurato come
 indicato in [native-worker.md](native-worker.md).
 
+[Gli script di installazione](bootstrap.it.md) possono preparare Docker e Compose.
+
 ## Installazione
 
 1. Installa e avvia Docker con Compose. Verifica `docker info` e

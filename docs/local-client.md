@@ -7,6 +7,8 @@ Native iOS, Android, Unreal and Blender jobs require the separate native worker
 in [native-worker.md](native-worker.md). The supervisor does not install SDKs
 or execute generated code directly on the host.
 
+[Installation bootstrap](bootstrap.md) can install missing Docker prerequisites with platform-specific scripts.
+
 ## Install
 
 1. Install Docker with Compose and start its engine. Ensure your user can run

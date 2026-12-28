@@ -21,3 +21,5 @@ La redazione conserva proposte, valutazioni e decisioni per ogni ciclo. Puoi con
 ## Installazione locale
 
 Installa il client per Windows, macOS o Linux dal [portale di download](https://keyserdsoze.github.io/Rystem.SoftwareFactory/install.html). Consulta [Software Factory Local](docs/local-client.it.md) per avvio, sicurezza e aggiornamenti.
+
+Gli [script guidati](docs/bootstrap.it.md) possono installare Docker e Compose sui sistemi supportati.

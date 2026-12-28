@@ -33,10 +33,9 @@ with tempfile.TemporaryDirectory() as temp:
     if not args.rid.startswith("win-"):
         executable.chmod(0o755)
     (bundle / "bundle-version.txt").write_text(args.version + "\n")
-    shell = bundle / "install.sh"
-    shell.write_text('#!/bin/sh\nset -eu\ncd "$(dirname "$0")"\nexec ./client/Factory.Local install "$@"\n')
-    shell.chmod(0o755)
-    (bundle / "install.ps1").write_text('$ErrorActionPreference = "Stop"\n& (Join-Path $PSScriptRoot "client/Factory.Local.exe") install @args\nexit $LASTEXITCODE\n')
+    for name in ("install.sh", "install.ps1"):
+        shutil.copy2(stack / "src/frontend/public" / name, bundle / name)
+    (bundle / "install.sh").chmod(0o755)
     target = args.output / ("software-factory-local-" + args.rid + ".zip")
     with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as out:
         for path in sorted(bundle.rglob("*")):
