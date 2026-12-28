@@ -24,6 +24,13 @@ values = {
     "Replicas__google__Token": env.get("FACTORY_GOOGLE_TOKEN", ""),
     "Replicas__onedrive__Token": env.get("FACTORY_ONEDRIVE_TOKEN", "")
 }
+values["OAuth__EncryptionKey"] = env.get("FACTORY_OAUTH_ENCRYPTION_KEY", "")
+for provider in ("github", "google", "onedrive"):
+    for setting in ("ClientId", "ClientSecret", "RedirectUri"):
+        key = "FACTORY_OAUTH_" + provider.upper() + "_" + {
+            "ClientId": "CLIENT_ID", "ClientSecret": "CLIENT_SECRET", "RedirectUri": "REDIRECT_URI"
+        }[setting]
+        values["OAuth__" + provider + "__" + setting] = env.get(key, "")
 if env.get("FACTORY_PAGES_ORIGIN"):
     values["Cors__AllowedOrigins__0"] = env["FACTORY_PAGES_ORIGIN"]
 with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8") as file:

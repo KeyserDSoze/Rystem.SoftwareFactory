@@ -31,6 +31,16 @@ services:
       Replicas__github__Token: ${FACTORY_GITHUB_TOKEN:-}
       Replicas__google__Token: ${FACTORY_GOOGLE_TOKEN:-}
       Replicas__onedrive__Token: ${FACTORY_ONEDRIVE_TOKEN:-}
+      OAuth__EncryptionKey: ${FACTORY_OAUTH_ENCRYPTION_KEY:-}
+      OAuth__github__ClientId: ${FACTORY_OAUTH_GITHUB_CLIENT_ID:-}
+      OAuth__github__ClientSecret: ${FACTORY_OAUTH_GITHUB_CLIENT_SECRET:-}
+      OAuth__github__RedirectUri: ${FACTORY_OAUTH_GITHUB_REDIRECT_URI:-}
+      OAuth__google__ClientId: ${FACTORY_OAUTH_GOOGLE_CLIENT_ID:-}
+      OAuth__google__ClientSecret: ${FACTORY_OAUTH_GOOGLE_CLIENT_SECRET:-}
+      OAuth__google__RedirectUri: ${FACTORY_OAUTH_GOOGLE_REDIRECT_URI:-}
+      OAuth__onedrive__ClientId: ${FACTORY_OAUTH_ONEDRIVE_CLIENT_ID:-}
+      OAuth__onedrive__ClientSecret: ${FACTORY_OAUTH_ONEDRIVE_CLIENT_SECRET:-}
+      OAuth__onedrive__RedirectUri: ${FACTORY_OAUTH_ONEDRIVE_REDIRECT_URI:-}
     ports:
       - "127.0.0.1:${API_PORT:-8080}:8080"
     depends_on:

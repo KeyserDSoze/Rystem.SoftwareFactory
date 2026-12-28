@@ -46,6 +46,7 @@ public sealed class RemoteWorkerTests
         await queue.Enqueue(p.Value.Id, p.Revision, ct);
         var worker = Guid.NewGuid();
         var job = (await queue.Claim(ct, ["dotnet"], worker))!;
+        Assert.Equal(["dotnet"], job.Platforms!);
         var lease = job.Lease!.Value;
         await Assert.ThrowsAsync<DomainException>(() => queue.Archive(job.Id, lease, ct, Guid.NewGuid()));
         await Assert.ThrowsAsync<DomainException>(() => queue.Archive(job.Id, lease, ct));

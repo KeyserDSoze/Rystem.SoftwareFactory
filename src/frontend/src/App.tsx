@@ -14,6 +14,7 @@ import { RepositoryImport, RepositoryPublish } from './components/RepositoryPane
 import { ResearchPanel } from './components/ResearchPanel';
 import { MergeWorkspace } from './components/MergeWorkspace';
 import { DesignMergeWorkspace } from './components/DesignMergeWorkspace';
+import { OAuthConnections } from './components/OAuthConnections';
 import { CapabilityProbe } from './components/CapabilityProbe';
 import { SemanticWorkspace } from './components/SemanticWorkspace';
 import { ProjectPlatforms } from './components/ProjectPlatforms';
@@ -494,6 +495,7 @@ export default function App() {
           <CopilotTools connected={connected} italian={lang === 'it'} onSaved={() => {
             void perform(async () => setSettings(await request<Stored<Settings>>('/settings')));
           }}/>
+          <OAuthConnections connected={connected} italian={lang === 'it'}/>
           <Card className="panel"><h2>{t.replicas}</h2><div className="inline-form"><select className="ui-input" value={replica} onChange={e => setReplica(e.target.value)}><option value="github">GitHub</option><option value="google">Google Drive</option><option value="onedrive">OneDrive</option></select>
             <Input placeholder={t.target} value={target} onChange={e => setTarget(e.target.value)}/>
             <Button variant="secondary" disabled={!connected || busy || !target} onClick={() => replicaAction('import')}>{t.import}</Button>

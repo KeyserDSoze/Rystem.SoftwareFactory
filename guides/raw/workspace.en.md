@@ -126,3 +126,12 @@ context in Settings to use it in AI tasks. Rebuild the index after changes.
 
 Copilot supports browser dictation and read-aloud where available. Dictation
 fills the message for review before sending.
+
+## OAuth connections
+
+Configure provider clients and a shared encryption key on the API server.
+In Settings, select Authorize and open the authorization page. After consent,
+return to Settings and refresh the status. Disconnect removes the local OAuth
+credentials. Static server tokens may still be configured as a fallback.
+
+![OAuth connections](../images/oauth-en.png)

@@ -106,8 +106,7 @@ def verify_native(platform, archive):
 
 def verify(job):
     archive = runner.archive_for(job)
-    with zipfile.ZipFile(io.BytesIO(archive)) as z:
-        platforms = json.loads(z.read("platforms.json"))
+    platforms = runner.selected_platforms(job, archive)
     if not platforms or any(p not in capabilities for p in platforms):
         raise RuntimeError("The job requires an unsupported platform.")
     results = []

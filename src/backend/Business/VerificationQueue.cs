@@ -7,7 +7,8 @@ public sealed record VerificationCheck(string Name, string Status, string Platfo
 public sealed record FlowCoverage(string FlowId, string[] Checks);
 public sealed record VerificationReport(string ArchiveSha256, VerificationCheck[] Checks, FlowCoverage[]? FlowCoverage = null);
 public sealed record VerificationJob(Guid Id, Guid ProjectId, long ProjectRevision, string Phase,
-    string Status, Guid? Lease, DateTimeOffset? LeaseUntil, string? Summary, Guid? WorkerId = null, VerificationReport? Report = null);
+    string Status, Guid? Lease, DateTimeOffset? LeaseUntil, string? Summary, Guid? WorkerId = null, VerificationReport? Report = null,
+    string[]? Platforms = null);
 
 public sealed class VerificationQueue(IDocumentStore store, FactoryService factory)
 {
@@ -21,7 +22,7 @@ public sealed class VerificationQueue(IDocumentStore store, FactoryService facto
             ProjectStage.CodeReady => "green",
             _ => throw new DomainException("Only a red or green test stage can be verified.")
         };
-        var job = new VerificationJob(Guid.NewGuid(), projectId, revision, phase, "pending", null, null, null);
+        var job = new VerificationJob(Guid.NewGuid(), projectId, revision, phase, "pending", null, null, null, Platforms: [.. p.Value.Platforms]);
         await store.Save("job", job.Id.ToString(), job, 0, ct);
         return job;
     }
@@ -48,7 +49,8 @@ public sealed class VerificationQueue(IDocumentStore store, FactoryService facto
                 continue;
             }
             if (project.Value.Platforms.Any(p => !capabilities.Contains(p))) continue;
-            var claimed = job with { Status = "running", Lease = Guid.NewGuid(), LeaseUntil = now.AddHours(5), WorkerId = workerId };
+            var claimed = job with { Status = "running", Lease = Guid.NewGuid(), LeaseUntil = now.AddHours(5), WorkerId = workerId,
+                Platforms = [.. project.Value.Platforms] };
             try
             {
                 await store.Save("job", job.Id.ToString(), claimed, item.Revision, ct);

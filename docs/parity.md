@@ -19,7 +19,7 @@ and remaining differences.
 | Interface | Project, work, team, settings, quality, worker and Copilot views | GhostWriter has additional domain-specific screens and interaction patterns |
 | Verification | xUnit, Playwright, native VM adapters, registered remote workers and flow mapping | Native SDKs, real hosts and toolchains require separate provisioning. Flow links rely on test name markers |
 | Integration | Read-only contextual MCP and CLI | MCP is stateless and has no streaming or mutation tools |
-| Settings | GitHub, Google Drive and OneDrive replicas | OAuth token lifecycle and account management remain operator-managed |
+| Settings | GitHub, Google Drive and OneDrive replicas | Optional server-side OAuth with encrypted tokens and refresh |
 | Hosting | Docker, Kubernetes, Cloudflare-compatible HTTPS and GitHub Pages frontend workflow | Pages requires an independently hosted HTTPS API and workers |
 
 See [remote verification](remote-verification.md), [Copilot](copilot.md),
@@ -38,7 +38,8 @@ The capability probe is operator initiated. It reports compatible catalog
 metadata and can test native tools with a small paid request. Azure catalog
 metadata is skipped because deployment names can differ from model names.
 Context calibration uses reported usage. Exact model tokenizers remain open.
-Settings replicas still use operator-managed server tokens. Interactive OAuth
-sign-in and refresh are not implemented. Native SDK and VM validation requires
+OAuth requires registered provider applications, callback URLs and a shared
+encryption key. Static server tokens remain available as a fallback. See
+[OAuth connections](oauth-connections.md). Native SDK and VM validation requires
 provisioned hosts. The matrix describes functional coverage and does not imply
 pixel or provider equivalence.

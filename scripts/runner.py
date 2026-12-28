@@ -120,12 +120,27 @@ def serve(capabilities, verify):
             time.sleep(5)
 
 
+def selected_platforms(job, archive):
+    """The claimed job is authoritative. Older API versions omit platforms."""
+    platforms = job.get("platforms")
+    if platforms is None:
+        import io
+        import zipfile
+        with zipfile.ZipFile(io.BytesIO(archive)) as z:
+            platforms = json.loads(z.read("platforms.json"))
+    allowed = {"dotnet", "react", "ios", "android", "unreal", "blender"}
+    if (not isinstance(platforms, list) or not platforms or
+            any(not isinstance(p, str) or p not in allowed for p in platforms) or
+            len(set(platforms)) != len(platforms)):
+        raise ValueError("Invalid job platforms.")
+    return platforms
+
+
 def verify(job):
-    import io
-    import zipfile
     archive = archive_for(job)
-    with zipfile.ZipFile(io.BytesIO(archive)) as z:
-        platforms = json.loads(z.read("platforms.json"))
+    platforms = selected_platforms(job, archive)
+    if any(p not in ("dotnet", "react") for p in platforms):
+        raise ValueError("This worker cannot verify native platforms.")
     return attach_report(combine([verify_docker(archive, job["phase"], platforms)], job["phase"]), archive)
 
 

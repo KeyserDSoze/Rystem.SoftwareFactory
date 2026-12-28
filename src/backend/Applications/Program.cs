@@ -14,11 +14,13 @@ using System.Text.Json.Serialization;
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole();
+// OAuth callback query strings contain single-use authorization codes.
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
 {
     builder.Services.AddOpenTelemetry()
         .ConfigureResource(r => r.AddService("software-factory-api"))
-        .WithTracing(t => t.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddOtlpExporter())
+        .WithTracing(t => t.AddAspNetCoreInstrumentation(o => o.Filter = ctx => !ctx.Request.Path.StartsWithSegments("/api/oauth")).AddHttpClientInstrumentation().AddOtlpExporter())
         .WithMetrics(m => m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddOtlpExporter());
     builder.Logging.AddOpenTelemetry(o =>
     {
@@ -43,6 +45,9 @@ builder.Services.AddScoped<IAiRouter>(s => s.GetRequiredService<AiRouter>());
 builder.Services.AddScoped<IEmbeddingRouter>(s => s.GetRequiredService<AiRouter>());
 builder.Services.AddScoped<SemanticIndex>();
 builder.Services.AddScoped<IAiCapabilityProbe, AiCapabilityProbe>();
+builder.Services.AddScoped<IOAuthConnections, OAuthConnections>();
+builder.Services.AddHttpClient("oauth", c => c.Timeout = TimeSpan.FromSeconds(20)).RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<ISettingsReplica, SettingsReplica>();
 builder.Services.AddScoped<FactoryService>();
 builder.Services.AddScoped<VerificationQueue>();
@@ -107,7 +112,9 @@ app.Use(async (context, next) =>
         if (worker is null) { context.Response.StatusCode = 401; return; }
         context.Items["factory-worker"] = worker;
     }
-    else if (context.Request.Path != "/health")
+    else if (context.Request.Path != "/health" && !(HttpMethods.IsGet(context.Request.Method) &&
+        (context.Request.Path == "/api/oauth/github/callback" || context.Request.Path == "/api/oauth/google/callback" ||
+         context.Request.Path == "/api/oauth/onedrive/callback")))
     {
         var token = context.Request.Headers.Authorization.ToString();
         var expected = context.Request.Path.StartsWithSegments("/api/runner") ? runnerToken : adminToken;
@@ -356,6 +363,21 @@ api.MapGet("/settings", (FactoryService s, CancellationToken ct) => s.Settings(c
 api.MapGet("/ai/usage", async (IDocumentStore store, CancellationToken ct) =>
     (await store.List<AiUsage>("ai-usage", ct)).Select(x => x.Value).OrderByDescending(x => x.At).Take(200).ToArray());
 api.MapPut("/settings", (SettingsRequest r, FactoryService s, CancellationToken ct) => s.SaveSettings(r.Value, r.Revision, ct));
+api.MapGet("/oauth", (IOAuthConnections oauth, CancellationToken ct) => oauth.Status(ct));
+api.MapPost("/oauth/{provider}/begin", (string provider, IOAuthConnections oauth, CancellationToken ct) => oauth.Begin(provider, ct));
+api.MapPost("/oauth/{provider}/disconnect", async (string provider, IOAuthConnections oauth, CancellationToken ct) =>
+{
+    await oauth.Disconnect(provider, ct);
+    return Results.NoContent();
+});
+api.MapGet("/oauth/{provider}/callback", async (string provider, string? state, string? code, string? error,
+    IOAuthConnections oauth, HttpContext http, CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    http.Response.Headers["Referrer-Policy"] = "no-referrer";
+    await oauth.Complete(provider, state ?? "", code, error is not null, ct);
+    return Results.Text("Connection saved. You can close this tab and refresh the Software Factory settings.", "text/plain");
+});
 api.MapPost("/settings/{provider}/export", async (string provider, ReplicaRequest r, FactoryService s, CancellationToken ct) =>
 {
     await s.ExportSettings(provider, r.Target, ct);

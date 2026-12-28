@@ -10,14 +10,14 @@ using System.Text.RegularExpressions;
 
 namespace Factory.Infrastructures;
 
-public sealed class SettingsReplica(IHttpClientFactory clients, IConfiguration config) : ISettingsReplica
+public sealed class SettingsReplica(IHttpClientFactory clients, IConfiguration config, IOAuthConnections? oauth = null) : ISettingsReplica
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
-    private (HttpClient Client, string Token) Client(string provider)
+    private async Task<(HttpClient Client, string Token)> Client(string provider, CancellationToken ct)
     {
         if (provider is not ("github" or "google" or "onedrive")) throw new DomainException("Unknown settings provider.");
-        var token = config[$"Replicas:{provider}:Token"];
+        var token = (oauth is null ? null : await oauth.AccessToken(provider, ct)) ?? config[$"Replicas:{provider}:Token"];
         if (string.IsNullOrWhiteSpace(token)) throw new DomainException($"Configure the server token for {provider}.");
         return (clients.CreateClient("replicas"), token);
     }
@@ -47,7 +47,7 @@ public sealed class SettingsReplica(IHttpClientFactory clients, IConfiguration c
 
     public async Task<FactorySettings> Import(string provider, string target, CancellationToken ct)
     {
-        var (client, token) = Client(provider);
+        var (client, token) = await Client(provider, ct);
         var url = Target(provider, target);
         if (provider == "google") url += "?alt=media";
         using var request = Request(HttpMethod.Get, url, token);
@@ -71,7 +71,7 @@ public sealed class SettingsReplica(IHttpClientFactory clients, IConfiguration c
     public async Task Export(string provider, string target, FactorySettings settings, CancellationToken ct)
     {
         settings.Validate();
-        var (client, token) = Client(provider);
+        var (client, token) = await Client(provider, ct);
         var url = Target(provider, target);
         var content = JsonSerializer.Serialize(settings, Json);
         if (provider == "github")

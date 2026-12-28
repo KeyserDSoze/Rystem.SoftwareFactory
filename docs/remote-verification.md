@@ -86,6 +86,15 @@ use a registered worker with `scripts/native_runner.py`. The configuration
 must include every selected platform. The managed client handles .NET and React
 only.
 
+## Platform selection
+
+The API sends the selected platforms with each claimed job, using the
+project revision rather than the archive's editable metadata. Both managed and
+native workers use this selection. Upgrade the API and workers together.
+Older API versions omit the field, so newer workers fall back to the archive
+for compatibility. Registered workers also submit structured test evidence
+that the API checks against the project platforms and archive checksum.
+
 ## Recovery
 
 Check the worker's local state logs and Docker availability. A lost lease

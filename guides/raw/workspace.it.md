@@ -128,3 +128,12 @@ dopo le modifiche.
 
 Copilot offre dettatura e lettura vocale nei browser compatibili. La dettatura
 compila il messaggio per consentirne la verifica prima dell’invio.
+
+## Connessioni OAuth
+
+Configura i client dei provider e la chiave di cifratura condivisa sul server
+API. Nelle Impostazioni seleziona Autorizza e apri la pagina di consenso.
+Al termine torna alle Impostazioni e aggiorna lo stato. Disconnetti rimuove
+le credenziali OAuth locali. I token statici del server possono restare configurati.
+
+![Connessioni OAuth](../images/oauth-it.png)

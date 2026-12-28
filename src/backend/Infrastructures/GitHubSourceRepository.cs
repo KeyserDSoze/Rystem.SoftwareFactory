@@ -9,14 +9,14 @@ using System.Text.Json;
 
 namespace Factory.Infrastructures;
 
-public sealed class GitHubSourceRepository(IHttpClientFactory clients, IConfiguration config) : ISourceRepository
+public sealed class GitHubSourceRepository(IHttpClientFactory clients, IConfiguration config, IOAuthConnections? oauth = null) : ISourceRepository
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static string RefPath(string branch) => string.Join("/", branch.Split('/').Select(Uri.EscapeDataString));
 
     private async Task<JsonElement> Send(HttpMethod method, string path, object? body, CancellationToken ct)
     {
-        var token = config["GitHub:Token"] ?? config["Replicas:github:Token"];
+        var token = (oauth is null ? null : await oauth.AccessToken("github", ct)) ?? config["GitHub:Token"] ?? config["Replicas:github:Token"];
         if (string.IsNullOrWhiteSpace(token)) throw new DomainException("Configure GitHub__Token on the API server.");
         using var request = new HttpRequestMessage(method, "https://api.github.com" + path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);

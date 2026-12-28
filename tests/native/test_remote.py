@@ -21,6 +21,17 @@ class RemoteTests(unittest.TestCase):
         self.assertLessEqual(len(report["checks"]), 1000)
         self.assertIn("react", {c["platform"] for c in report["checks"]})
 
+    def test_job_platforms_override_untrusted_archive_metadata(self):
+        import io
+        import zipfile
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("platforms.json", '["react"]')
+        self.assertEqual(["dotnet"], runner.selected_platforms({"platforms": ["dotnet"]}, archive.getvalue()))
+        self.assertEqual(["react"], runner.selected_platforms({}, archive.getvalue()))
+        with self.assertRaises(ValueError):
+            runner.selected_platforms({"platforms": ["unknown"]}, archive.getvalue())
+
     def test_bad_archive_digest_is_rejected(self):
         response = MagicMock()
         response.__enter__.return_value = response
