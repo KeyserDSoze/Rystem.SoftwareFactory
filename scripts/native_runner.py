@@ -117,7 +117,7 @@ def verify(job):
     for platform in platforms:
         if platform in native:
             results.append(verify_native(platform, archive))
-    return runner.combine(results, job["phase"])
+    return runner.attach_report(runner.combine(results, job["phase"]), archive)
 
 
 if __name__ == "__main__":

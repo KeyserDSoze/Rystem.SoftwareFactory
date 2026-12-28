@@ -11,6 +11,7 @@ import zipfile
 ROOT = Path("/work/project")
 phase = sys.argv[1]
 summary = []
+checks = []
 failed = False
 
 
@@ -78,8 +79,12 @@ try:
                 raise RuntimeError("Missing xUnit counters.")
             counts.append((int(counter.get("executed", "0")), int(counter.get("failed", "0")),
                            int(counter.get("error", "0"))))
-            cases.extend(f"{item.get('testName')}: {item.get('outcome')}"
-                         for item in root.findall(".//{*}UnitTestResult"))
+            for item in root.findall(".//{*}UnitTestResult"):
+                name = item.get("testName") or "Unnamed"
+                status = {"Passed": "passed", "Failed": "failed", "NotExecuted": "skipped"}.get(item.get("outcome"))
+                if status:
+                    checks.append({"name": name[:500], "status": status, "platform": "dotnet"})
+                cases.append(f"{name}: {item.get('outcome')}")
         executed, errors, invalid = map(sum, zip(*counts))
         if not executed or invalid or (code != 0 and not errors):
             raise RuntimeError("Invalid xUnit run.\n" + output[-5000:])
@@ -113,9 +118,16 @@ try:
         def titles(suites):
             for suite in suites:
                 for spec in suite.get("specs", []):
-                    yield spec.get("title", "Unnamed") + ": " + ("passed" if spec.get("ok") else "failed")
+                    statuses = [result.get("status") for test in spec.get("tests", []) for result in test.get("results", [])]
+                    status = "failed" if not spec.get("ok") else "passed" if "passed" in statuses else "skipped"
+                    name = spec.get("title", "Unnamed")[:500]
+                    checks.append({"name": name, "status": status, "platform": "react"})
+                    yield name + ": " + status
                 yield from titles(suite.get("suites", []))
         summary.extend(list(titles(report.get("suites", [])))[:250])
-    print(json.dumps({"passed": not failed, "expectedFailure": failed, "infrastructureError": False, "summary": "\n".join(summary)[:25000]}))
+    checks.sort(key=lambda c: c["status"] != "failed")
+    if len(platforms) > 1:
+        checks = [c for p in platforms for c in [x for x in checks if x["platform"] == p][:500]]
+    print(json.dumps({"passed": not failed, "expectedFailure": failed, "infrastructureError": False, "summary": "\n".join(summary)[:25000], "checks": checks[:1000]}))
 except Exception as exc:
     print(json.dumps({"passed": False, "expectedFailure": False, "infrastructureError": True, "summary": ("Verification infrastructure error: " + str(exc))[:25000]}))

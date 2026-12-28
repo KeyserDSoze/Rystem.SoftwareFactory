@@ -42,9 +42,16 @@ builder.Services.AddScoped<IAiRouter, AiRouter>();
 builder.Services.AddScoped<ISettingsReplica, SettingsReplica>();
 builder.Services.AddScoped<FactoryService>();
 builder.Services.AddScoped<VerificationQueue>();
+builder.Services.AddScoped<WorkerRegistry>();
+builder.Services.AddScoped<ISourceRepository, GitHubSourceRepository>();
+builder.Services.AddScoped<RepositoryWorkflow>();
+builder.Services.AddHttpClient("github-source", c => c.Timeout = TimeSpan.FromSeconds(60))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<Autopilot>();
 builder.Services.AddScoped<EditorialEngine>();
 builder.Services.AddScoped<Copilot>();
+builder.Services.AddScoped<McpGateway>();
+builder.Services.AddScoped<ResearchWorkspace>();
 var origins = (builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
     .Where(x => !string.IsNullOrWhiteSpace(x)).ToArray();
 foreach (var origin in origins)
@@ -81,7 +88,16 @@ static bool Matches(string? supplied, string? expected)
 
 app.Use(async (context, next) =>
 {
-    if (context.Request.Path != "/health")
+    if (context.Request.Path.StartsWithSegments("/api/worker/jobs"))
+    {
+        var authorization = context.Request.Headers.Authorization.ToString();
+        var registry = context.RequestServices.GetRequiredService<WorkerRegistry>();
+        var worker = authorization.StartsWith("Bearer ", StringComparison.Ordinal)
+            ? await registry.Authenticate(authorization[7..], context.RequestAborted) : null;
+        if (worker is null) { context.Response.StatusCode = 401; return; }
+        context.Items["factory-worker"] = worker;
+    }
+    else if (context.Request.Path != "/health")
     {
         var token = context.Request.Headers.Authorization.ToString();
         var expected = context.Request.Path.StartsWithSegments("/api/runner") ? runnerToken : adminToken;
@@ -138,6 +154,8 @@ api.MapPost("/projects/{id:guid}/autopilot/start", (Guid id, AutopilotStart r, A
 api.MapGet("/projects/{id:guid}/autopilot/plan", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Plan(id, ct));
 api.MapPost("/projects/{id:guid}/autopilot/stop", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Stop(id, ct));
 api.MapPost("/projects/{id:guid}/autopilot/resume", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Resume(id, ct));
+api.MapGet("/projects/{id:guid}/feature-plan", async (Guid id, FactoryService s, CancellationToken ct) =>
+    FeaturePlanner.Plan((await s.Project(id, ct)).Value.Features));
 api.MapGet("/projects/{id:guid}/checkpoints", async (Guid id, FactoryService s, IDocumentStore store, IAiRouter ai, CancellationToken ct) =>
 {
     await s.Project(id, ct);
@@ -166,12 +184,28 @@ api.MapPost("/editorial/{id:guid}/cancel", async (Guid id, RevisionRequest r, Ed
 });
 api.MapPost("/editorial/{id:guid}/fork", (Guid id, EditorialFork r, EditorialEngine e, CancellationToken ct) =>
     e.Fork(id, r.Revision, r.Round, r.Candidate, ct));
+api.MapGet("/projects/{id:guid}/research", (Guid id, ResearchWorkspace r, CancellationToken ct) => r.List(id, ct));
+api.MapPost("/projects/{id:guid}/research", (Guid id, ResearchCreate r, ResearchWorkspace w, CancellationToken ct) =>
+    r.Synthesize ? w.Synthesize(id, r.Topic, r.Sources, ct) : w.Create(id, r.Topic, r.Finding, r.Sources, ct));
+api.MapPost("/research/{id:guid}/decide", (Guid id, ResearchDecision r, ResearchWorkspace w, CancellationToken ct) =>
+    w.Decide(id, r.Revision, r.Approve, r.Reason, ct));
 api.MapGet("/projects/{id:guid}/decisions", (Guid id, EditorialEngine e, CancellationToken ct) => e.Memory(id, ct));
 api.MapPost("/projects/{id:guid}/decisions", (Guid id, DecisionRequest r, EditorialEngine e, CancellationToken ct) =>
     e.Remember(id, r.Topic, r.Decision, r.Reason, ct));
 api.MapGet("/projects/{id:guid}/context", (Guid id, string? query, string? featureId, EditorialEngine e, CancellationToken ct) =>
     e.Context(id, query, featureId, ct));
 api.MapGet("/projects/{id:guid}/search", (Guid id, string query, EditorialEngine e, CancellationToken ct) => e.Search(id, query, ct));
+api.MapPost("/mcp", async (System.Text.Json.JsonElement request, HttpContext context, McpGateway gateway, CancellationToken ct) =>
+{
+    if (context.Request.Headers.TryGetValue("Origin", out var origin))
+    {
+        var value = origin.ToString().TrimEnd('/');
+        var sameOrigin = context.Request.Scheme + "://" + context.Request.Host;
+        if (value != sameOrigin && !origins.Any(o => o.TrimEnd('/') == value)) return Results.StatusCode(403);
+    }
+    var (body, status) = await gateway.Handle(request, ct);
+    return body is null ? Results.StatusCode(status) : Results.Json(body, statusCode: status);
+});
 api.MapGet("/copilot/tools", () => Copilot.Tools);
 api.MapGet("/copilot/preferences", (Copilot c, CancellationToken ct) => c.Preferences(ct));
 api.MapPut("/copilot/preferences", (CopilotPreferencesRequest r, Copilot c, CancellationToken ct) =>
@@ -214,6 +248,41 @@ api.MapPost("/settings/{provider}/export", async (string provider, ReplicaReques
 api.MapPost("/settings/{provider}/import", (string provider, ReplicaImport r, FactoryService s, CancellationToken ct) =>
     s.ImportSettings(provider, r.Target, r.Revision, ct));
 
+api.MapPost("/repositories/import", (RepositoryImport r, RepositoryWorkflow workflow, CancellationToken ct) =>
+    workflow.Import(r.Name, r.Brief, r.SuiteId, r.Platforms, r.Repository, r.Branch, ct));
+api.MapPost("/projects/{id:guid}/repository/publish", (Guid id, RepositoryPublish r, RepositoryWorkflow workflow, CancellationToken ct) =>
+    workflow.Publish(id, r.Revision, r.Branch, r.PullRequest, ct));
+api.MapGet("/workers", (WorkerRegistry registry, CancellationToken ct) => registry.List(ct));
+api.MapPost("/workers", (WorkerCreate r, WorkerRegistry registry, CancellationToken ct) => registry.Create(r.Name, r.Capabilities, ct));
+api.MapPost("/workers/{id:guid}/revoke", async (Guid id, WorkerRegistry registry, CancellationToken ct) =>
+{
+    await registry.Revoke(id, ct);
+    return Results.NoContent();
+});
+
+static WorkerInfo Worker(HttpContext context) => (WorkerInfo)context.Items["factory-worker"]!;
+var remote = api.MapGroup("/worker/jobs");
+remote.MapPost("/claim", async (ClaimRequest r, HttpContext context, VerificationQueue q, CancellationToken ct) =>
+{
+    var worker = Worker(context);
+    var capabilities = r.Capabilities ?? worker.Capabilities;
+    if (capabilities.Any(c => !worker.Capabilities.Contains(c)))
+        throw new DomainException("The worker cannot claim capabilities outside its registration.");
+    var job = await q.Claim(ct, capabilities, worker.Id);
+    return job is null ? Results.NoContent() : Results.Ok(job);
+});
+remote.MapGet("/{id:guid}/archive", async (Guid id, Guid lease, HttpContext context, VerificationQueue q, CancellationToken ct) =>
+{
+    var bytes = await q.Archive(id, lease, ct, Worker(context).Id);
+    context.Response.Headers["X-Factory-Sha256"] = Convert.ToHexStringLower(SHA256.HashData(bytes));
+    return Results.File(bytes, "application/zip");
+});
+remote.MapPost("/{id:guid}/complete", async (Guid id, WorkerCompletion r, HttpContext context, VerificationQueue q, CancellationToken ct) =>
+{
+    await q.Complete(id, r.Lease, r.ExpectedFailure, r.Passed, r.Summary, ct, r.InfrastructureError, Worker(context).Id, r.Report);
+    return Results.NoContent();
+});
+
 var runner = api.MapGroup("/runner/jobs");
 runner.MapPost("/claim", async (ClaimRequest r, VerificationQueue q, CancellationToken ct) =>
 {
@@ -239,6 +308,13 @@ public sealed record CopilotTurnRequest(CopilotContext Context, Guid? SessionId,
 public sealed record CopilotDecision(bool Undo = false, bool Reject = false);
 public sealed record ReplicaRequest(string Target);
 public sealed record ReplicaImport(string Target, long Revision);
+public sealed record ResearchCreate(string Topic, string Finding, ResearchSource[] Sources, bool Synthesize = false);
+public sealed record ResearchDecision(long Revision, bool Approve, string Reason);
+public sealed record RepositoryImport(string Name, string Brief, Guid? SuiteId, string[]? Platforms, string Repository, string Branch);
+public sealed record RepositoryPublish(long Revision, string Branch, bool PullRequest);
+public sealed record WorkerCreate(string Name, string[] Capabilities);
+public sealed record WorkerCompletion(Guid Lease, bool ExpectedFailure, bool Passed, string Summary,
+    bool InfrastructureError, VerificationReport? Report);
 public sealed record ClaimRequest(string[]? Capabilities);
 public sealed record CompletionRequest(Guid Lease, bool ExpectedFailure, bool Passed, string Summary, bool InfrastructureError = false);
 

@@ -1,4 +1,5 @@
 """Host-side worker. Generated .NET and web code runs only in Docker."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -6,14 +7,25 @@ import tempfile
 import time
 import uuid
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-base = os.environ.get("FACTORY_URL", "http://127.0.0.1:8080").rstrip("/")
-token = os.environ["FACTORY_RUNNER_TOKEN"]
+base = os.environ.get("FACTORY_WORKER_URL", os.environ.get("FACTORY_URL", "http://127.0.0.1:8080")).rstrip("/")
+registered = bool(os.environ.get("FACTORY_WORKER_TOKEN"))
+token = os.environ.get("FACTORY_WORKER_TOKEN") or os.environ.get("FACTORY_RUNNER_TOKEN", "")
 image = os.environ.get("FACTORY_RUNNER_IMAGE", "software-factory-runner:local")
 url = urlparse(base)
-if url.scheme != "https" and not (url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost", "::1")):
-    raise SystemExit("Use HTTPS or a loopback HTTP address.")
+if (not token or not url.hostname or url.username or url.password or url.query or url.fragment or
+        (url.scheme != "https" and not (url.scheme == "http" and
+         (url.hostname in ("127.0.0.1", "localhost", "::1") or os.environ.get("FACTORY_ALLOW_INSECURE_HTTP") == "1")))):
+    raise SystemExit("Set a worker credential and use HTTPS or loopback HTTP. Remote HTTP requires explicit opt-in.")
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError("Worker redirects are disabled.")
+
+
+opener = build_opener(NoRedirect())
 
 
 def call(path, body=None, binary=False):
@@ -21,13 +33,36 @@ def call(path, body=None, binary=False):
     headers = {"Authorization": "Bearer " + token}
     if data is not None:
         headers["Content-Type"] = "application/json"
-    with urlopen(Request(base + "/api/runner/jobs" + path, data=data, headers=headers), timeout=60) as response:
-        raw = response.read()
-        return raw if binary else (json.loads(raw) if raw else None)
+    route = "/api/worker/jobs" if registered else "/api/runner/jobs"
+    with opener.open(Request(base + route + path, data=data, headers=headers), timeout=60) as response:
+        raw = response.read(100_000_001)
+        if len(raw) > 100_000_000:
+            raise ValueError("Response exceeds size limit.")
+        if binary:
+            if registered and response.headers.get("X-Factory-Sha256", "").lower() != hashlib.sha256(raw).hexdigest():
+                raise ValueError("Archive checksum mismatch.")
+            return raw
+        return json.loads(raw) if raw else None
 
 
 def archive_for(job):
     return call(f"/{job['id']}/archive?lease={job['lease']}", binary=True)
+
+
+def attach_report(result, archive):
+    if registered and not result.get("infrastructureError"):
+        checks = result.pop("checks", [])
+        groups = {}
+        for check in checks:
+            groups.setdefault(check["platform"], []).append(check)
+        selected = []
+        if groups:
+            limit = 1000 // len(groups)
+            for group in groups.values():
+                group.sort(key=lambda c: c["status"] != "failed")
+                selected.extend(group[:limit])
+        result["report"] = {"archiveSha256": hashlib.sha256(archive).hexdigest(), "checks": selected}
+    return result
 
 
 def verify_docker(archive, phase, platforms):
@@ -64,7 +99,7 @@ def combine(results, phase):
     expected = not passed and all(r["passed"] or r.get("expectedFailure") for r in results)
     return {"passed": passed, "expectedFailure": expected,
             "summary": "\n".join(r["summary"] for r in results)[:25000] or "No test summary.",
-            "infrastructureError": False}
+            "infrastructureError": False, "checks": [c for r in results for c in r.get("checks", [])]}
 
 
 def serve(capabilities, verify):
@@ -91,7 +126,7 @@ def verify(job):
     archive = archive_for(job)
     with zipfile.ZipFile(io.BytesIO(archive)) as z:
         platforms = json.loads(z.read("platforms.json"))
-    return combine([verify_docker(archive, job["phase"], platforms)], job["phase"])
+    return attach_report(combine([verify_docker(archive, job["phase"], platforms)], job["phase"]), archive)
 
 
 if __name__ == "__main__":

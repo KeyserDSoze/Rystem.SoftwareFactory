@@ -39,3 +39,20 @@ AI teams contains editorial profiles. Settings shows provider usage and optional
 ## Operating notes
 
 The verification worker must be running. Native verification requires a separately provisioned native worker. Keep access tokens private and use HTTPS for remote access.
+
+## Remote verification PCs
+
+In Settings, register a PC with its installed platforms. Copy the one-time
+token and install the worker using the release client. The PC polls the API
+over HTTPS and runs managed tests in an isolated Docker container. Native
+platforms require the dedicated VM worker.
+
+![Verification PCs](../images/workers-en.png)
+
+In Quality & tests, select a project and expand the individual results.
+Flow coverage links test names marked with `[flow:FLOW-ID]` to the approved
+flows. Unmapped flows are shown.
+
+![Quality results](../images/quality-en.png)
+
+See the repository's remote verification guide for installation and recovery.

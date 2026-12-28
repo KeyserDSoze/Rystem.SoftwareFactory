@@ -1,17 +1,18 @@
 import type { Stage } from './stages';
-export type Feature = { id: string; name: string; description: string; children: Feature[]; acceptanceCriteria?: string[]; flows?: { id: string; description: string; featureIds: string[]; steps: string[]; expected: string }[] };
+export type Feature = { id: string; name: string; description: string; children: Feature[]; dependsOn?: string[]; acceptanceCriteria?: string[]; flows?: { id: string; description: string; featureIds: string[]; steps: string[]; expected: string }[] };
 export type Project = {
   id: string; name: string; brief: string; suiteId: string | null; stage: Stage;
   platforms: string[]; features: Feature[]; artifacts: { path: string; content: string }[];
   red: { passed: boolean; summary: string; recordedAt: string } | null;
   green: { passed: boolean; summary: string; recordedAt: string } | null; review: string | null;
+  repository?: { repository: string; branch: string; commit: string; skipped: string[] } | null;
 };
 export type Stored<T> = { value: T; revision: number };
 export type Suite = { id: string; name: string };
 export type Settings = {
   language: string;
   integrations: { id: string; baseUrl: string; model: string; secretId: string; provider?: string; apiVersion?: string | null;
-    maxInputTokens?: number | null; maxOutputTokens?: number | null; inputPricePerMillion?: number | null; outputPricePerMillion?: number | null }[];
+    maxRetries?: number; maxInputTokens?: number | null; maxOutputTokens?: number | null; inputPricePerMillion?: number | null; outputPricePerMillion?: number | null }[];
   routes: Record<string, { integrationId: string }[]>;
   roles: { id: string; instructions: string; task: string; targets?: { integrationId: string }[] }[];
   squads?: { id: string; task: string; roleIds: string[]; rounds: number }[] | null;
@@ -29,7 +30,10 @@ export type Decision = { id: string; topic: string; decision: string; reason: st
 export type Autopilot = { projectId: string; status: string; repairs: number; maxRepairs: number; message: string | null;
   maxAiCalls: number; autoApproveDesign: boolean; autoApproveScaffold: boolean; useEditorial?: boolean; autoApplyEditorial?: boolean };
 export type PlanStep = { task: string; roles: string[]; rounds: number; calls: number };
-export type Job = { id: string; projectRevision: number; phase: string; status: string; summary: string | null };
+export type VerificationCheck = { name: string; status: string; platform: string };
+export type Job = { id: string; projectRevision: number; phase: string; status: string; summary: string | null;
+  workerId?: string | null; report?: { archiveSha256: string; checks: VerificationCheck[]; flowCoverage?: { flowId: string; checks: string[] }[] } | null };
+export type Worker = { id: string; name: string; capabilities: string[]; createdAt: string; enabled: boolean };
 export const tasks = ['brainstorm', 'analysis', 'test-design', 'implementation', 'review', 'copilot'];
 export const defaultSettings: Settings = {
   language: 'en', integrations: [], routes: Object.fromEntries(tasks.map(t => [t, []])), squads: [],

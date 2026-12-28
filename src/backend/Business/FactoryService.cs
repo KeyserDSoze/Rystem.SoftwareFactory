@@ -118,12 +118,14 @@ public sealed class FactoryService(IDocumentStore store, IAiRouter ai, ISettings
                     "acceptanceCriteria":["Observable criterion"],"flows":[{"id":"stock-flow","description":"Scenario",
                     "featureIds":["stock"],"steps":["Step"],"expected":"Observable result"}]}]}.
                     Refine the ideas into functional requirements. Use unique lowercase slugs.
-                    Each feature needs acceptance criteria and test flows. Include cross-feature flows where appropriate.
+                    Each feature needs acceptance criteria and test flows. Add "dependsOn":["other-feature-id"] for explicit prerequisites.
+                    Include cross-feature flows where appropriate. Dependencies must be acyclic.
                     """, context + "\nIdeas:\n" + ideas, id, revision, ct);
                 next = p.SetDesign(Parse<FeatureResponse>(design).Features);
                 break;
             case ProjectStage.DesignApproved:
-                next = p.SetScript(Scaffold.Generate(p, settings.Language));
+                next = p.SetScript(Scaffold.Generate(p, settings.Language)
+                    .Where(a => !p.Artifacts.Any(existing => string.Equals(existing.Path, a.Path, StringComparison.OrdinalIgnoreCase))).ToArray());
                 break;
             case ProjectStage.ScriptApproved:
                 var tests = await Ask(settings, "test-design", "Write failing tests first for the approved features. Tests must compile against the scaffold. For new .NET types use reflection to assert their existence before implementation. Use meaningful assertions and reference flow IDs. Return only JSON {\"artifacts\":[{\"path\":\"tests/...\",\"content\":\"...\"}]}. Use xUnit for .NET and Playwright for web. Cover cross-feature flows through the web and API where applicable. Include guide capture tests that save screenshots under guides/images when CAPTURE_GUIDES is set. You may replace starter files under tests/. For iOS use tests/ios/Unit and tests/ios/UI. For Android use tests/android/unit and tests/android/instrumented. For Unreal put all automation tests in tests/unreal/FactoryTests.cpp, included by the game module. For Blender use unittest files in tests/blender named test_*.py. Include test commands in a Markdown artifact under tests/.", context, id, revision, ct);
@@ -189,20 +191,26 @@ public sealed class FactoryService(IDocumentStore store, IAiRouter ai, ISettings
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
         {
+            ZipArchiveEntry Entry(string path)
+            {
+                var entry = zip.CreateEntry(path);
+                entry.LastWriteTime = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+                return entry;
+            }
             foreach (var artifact in project.Artifacts)
             {
                 Artifact.ValidatePath(artifact.Path);
-                var entry = zip.CreateEntry(artifact.Path);
+                var entry = Entry(artifact.Path);
                 if (artifact.Path.EndsWith(".sh", StringComparison.Ordinal)) entry.ExternalAttributes = 0x81ED << 16;
                 using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false));
                 writer.Write(artifact.Content);
             }
             if (project.Review is not null)
             {
-                using var writer = new StreamWriter(zip.CreateEntry("reports/ai-review.md").Open());
+                using var writer = new StreamWriter(Entry("reports/ai-review.md").Open());
                 writer.Write(project.Review);
             }
-            using var evidence = new StreamWriter(zip.CreateEntry("reports/test-evidence.json").Open());
+            using var evidence = new StreamWriter(Entry("reports/test-evidence.json").Open());
             evidence.Write(JsonSerializer.Serialize(new { project.Red, project.Green }, Json));
         }
         return buffer.ToArray();

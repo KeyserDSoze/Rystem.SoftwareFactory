@@ -12,7 +12,7 @@ public enum ProjectStage
 
 public sealed record TestFlow(string Id, string Description, string[] FeatureIds, string[] Steps, string Expected);
 public sealed record Feature(string Id, string Name, string Description, Feature[] Children,
-    string[]? AcceptanceCriteria = null, TestFlow[]? Flows = null);
+    string[]? AcceptanceCriteria = null, TestFlow[]? Flows = null, string[]? DependsOn = null);
 
 public sealed record Artifact(string Path, string Content)
 {
@@ -25,11 +25,14 @@ public sealed record Artifact(string Path, string Content)
     }
 }
 
+public sealed record RepositorySource(string Repository, string Branch, string Commit,
+    Dictionary<string, string> Baseline, string[] Skipped, Dictionary<string, string>? Modes = null);
+
 public sealed record Evidence(bool Passed, string Summary, DateTimeOffset RecordedAt);
 
 public sealed record SoftwareProject(
     Guid Id, string Name, string Brief, Guid? SuiteId, ProjectStage Stage,
-    string[] Platforms, Feature[] Features, Artifact[] Artifacts, Evidence? Red, Evidence? Green, string? Review = null)
+    string[] Platforms, Feature[] Features, Artifact[] Artifacts, Evidence? Red, Evidence? Green, string? Review = null, RepositorySource? Repository = null)
 {
     public static SoftwareProject Create(Guid id, string name, string brief, Guid? suiteId = null, string[]? platforms = null)
     {
@@ -75,6 +78,7 @@ public sealed record SoftwareProject(
                 flow.FeatureIds is null || flow.FeatureIds.Length == 0 || flow.FeatureIds.Any(id => !ids.Contains(id)) ||
                 flow.Steps is null || flow.Steps.Length == 0 || flow.Steps.Any(string.IsNullOrWhiteSpace))
                 throw new DomainException("Test flows need unique IDs, steps, expected results and valid feature references.");
+        _ = FeaturePlanner.Plan(features);
         return this with { Features = features, Stage = ProjectStage.DesignReady };
     }
 
@@ -102,7 +106,8 @@ public sealed record SoftwareProject(
     public SoftwareProject SetScript(Artifact[] artifacts)
     {
         Require(ProjectStage.DesignApproved);
-        return AddArtifacts(artifacts, null, ProjectStage.ScriptReady);
+        return artifacts.Length == 0 ? this with { Stage = ProjectStage.ScriptReady } :
+            Replace(artifacts, "", ProjectStage.ScriptReady);
     }
 
     public SoftwareProject ApproveScript()
@@ -221,7 +226,7 @@ public sealed record SoftwareSuite(Guid Id, string Name)
 
 public sealed record AiIntegration(string Id, string BaseUrl, string Model, string SecretId,
     string Provider = "openai-compatible", string? ApiVersion = null, int? MaxInputTokens = null,
-    int? MaxOutputTokens = null, double? InputPricePerMillion = null, double? OutputPricePerMillion = null);
+    int? MaxOutputTokens = null, double? InputPricePerMillion = null, double? OutputPricePerMillion = null, int MaxRetries = 0);
 public sealed record RouteTarget(string IntegrationId);
 public sealed record RoleProfile(string Id, string Instructions, string Task, RouteTarget[]? Targets = null);
 public sealed record SquadProfile(string Id, string Task, string[] RoleIds, int Rounds = 1);
@@ -254,7 +259,7 @@ public sealed record FactorySettings(
                 string.IsNullOrWhiteSpace(integration.Model) || string.IsNullOrWhiteSpace(integration.SecretId) ||
                 integration.Provider is not ("openai-compatible" or "azure-openai" or "github-models") ||
                 (integration.Provider == "azure-openai" && string.IsNullOrWhiteSpace(integration.ApiVersion)) ||
-                integration.MaxInputTokens is <= 0 or > 10_000_000 || integration.MaxOutputTokens is <= 0 or > 1_000_000 ||
+                integration.MaxRetries is < 0 or > 3 || integration.MaxInputTokens is <= 0 or > 10_000_000 || integration.MaxOutputTokens is <= 0 or > 1_000_000 ||
                 integration.InputPricePerMillion is double ip && (!double.IsFinite(ip) || ip is < 0 or > 100_000) ||
                 integration.OutputPricePerMillion is double op && (!double.IsFinite(op) || op is < 0 or > 100_000) ||
                 !Uri.TryCreate(integration.BaseUrl, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||

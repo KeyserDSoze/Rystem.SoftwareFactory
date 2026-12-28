@@ -23,3 +23,11 @@ La redazione conserva proposte, valutazioni e decisioni per ogni ciclo. Puoi con
 Installa il client per Windows, macOS o Linux dal [portale di download](https://keyserdsoze.github.io/Rystem.SoftwareFactory/install.html). Consulta [Software Factory Local](docs/local-client.it.md) per avvio, sicurezza e aggiornamenti.
 
 Gli [script guidati](docs/bootstrap.it.md) possono installare Docker e Compose sui sistemi supportati.
+
+## Verifica remota e GitHub
+
+Registra i PC in Impostazioni e consulta risultati e copertura dei flussi in
+Qualità. La [guida alla verifica remota](docs/remote-verification.it.md)
+spiega trasferimento HTTPS, installazione e isolamento. Il
+[flusso GitHub](docs/repository-workflow.md) comprende importazione, pull
+request, MCP e CLI.

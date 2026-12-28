@@ -29,6 +29,7 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         new("list_projects", "projects", "List project names and stages.", "{}"),
         new("list_suites", "suites", "List suites and their projects.", "{}"),
         new("project_summary", "project", "Read the selected project's brief, stage and feature hierarchy.", "{}"),
+        new("feature_plan", "project", "Read feature dependencies, execution order and flow IDs.", "{}"),
         new("project_flows", "project", "Read feature acceptance criteria and test flows.", "{}"),
         new("read_artifact", "project", "Read one artifact from the selected project.", "{\"path\":\"src/...\"}"),
         new("verification_results", "quality", "Read verification jobs for the selected project.", "{}"),
@@ -37,6 +38,7 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         new("list_files", "project", "List the paths of all project files.", "{}"),
         new("feature_details", "project", "Read one feature and its acceptance criteria and flows.", "{\"id\":\"feature-slug\"}"),
         new("compare_version", "project", "Compare a saved project revision with the current project.", "{\"revision\":1}"),
+        new("research_notes", "project", "Read project research findings and approval decisions.", "{}"),
         new("decision_memory", "project", "Read accepted and rejected project decisions and their reasons.", "{}"),
         new("editorial_runs", "project", "Read editorial rounds, reviews and decisions for the selected project.", "{}"),
         new("context_budget", "project", "Inspect the bounded project context and estimated token usage.", "{\"query\":\"words\"}"),
@@ -144,6 +146,9 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
                     changedPaths = previous.Project.Artifacts.Concat(currentProject.Artifacts).Select(a => a.Path).Distinct()
                         .Where(path => previous.Project.Artifacts.FirstOrDefault(a => a.Path == path)?.Content !=
                             currentProject.Artifacts.FirstOrDefault(a => a.Path == path)?.Content) }), null);
+            case "research_notes":
+                return (Encode((await store.List<ResearchNote>("research", ct)).Select(x => x.Value)
+                    .Where(x => x.ProjectId == id)), null);
             case "decision_memory":
                 return (Encode(await Editorial.Memory(id!.Value, ct)), null);
             case "editorial_runs":
@@ -152,6 +157,8 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
             case "context_budget":
                 var query = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("query", out var q) && q.ValueKind == JsonValueKind.String ? q.GetString() : null;
                 return (Encode(await Editorial.Context(id!.Value, query, null, ct)), null);
+            case "feature_plan":
+                return (Encode(FeaturePlanner.Plan((await factory.Project(id!.Value, ct)).Value.Features)), null);
             case "project_summary":
             case "project_flows":
             case "read_artifact":
@@ -187,6 +194,25 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
                 return (proposal.Description, proposal.Id);
             default: throw new DomainException("Unknown tool.");
         }
+    }
+
+    public async Task<CopilotTool[]> ReadTools(CancellationToken ct)
+    {
+        var disabled = (await Preferences(ct)).Value.Disabled;
+        return Tools.Where(t => !t.Proposes && !disabled.Contains(t.Id)).ToArray();
+    }
+
+    public async Task<string> ReadTool(string name, Guid? projectId, JsonElement args, CancellationToken ct)
+    {
+        var tool = (await ReadTools(ct)).FirstOrDefault(t => t.Id == name)
+            ?? throw new DomainException("Unknown or disabled read-only tool.");
+        var page = tool.Scope == "project" ? "project" : tool.Scope == "quality" ? "quality" :
+            tool.Scope == "settings" ? "settings" : "projects";
+        var context = new CopilotContext(page, projectId, null);
+        if (!Available(tool, context)) throw new DomainException("This tool requires a project context.");
+        if (projectId is Guid id) await factory.Project(id, ct);
+        var (text, _) = await Execute(tool, args, context, ct);
+        return Bounded(text, 100000);
     }
 
     public async Task<Stored<CopilotSession>> Turn(CopilotContext context, Guid? sessionId, string message, CancellationToken ct)

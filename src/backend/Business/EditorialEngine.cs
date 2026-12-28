@@ -20,7 +20,7 @@ public sealed record ProjectDecision(Guid Id, Guid ProjectId, string Topic, stri
 public sealed record ContextFile(string Path, string Content, bool Truncated);
 public sealed record SearchHit(string Path, string Snippet, int Score);
 public sealed record ProjectContext(string Summary, string Features, ContextFile[] Files, ProjectDecision[] Decisions,
-    int EstimatedTokens, bool Truncated);
+    int EstimatedTokens, bool Truncated, ResearchNote[]? Research = null);
 public sealed record EditorialLease(Guid Owner, DateTimeOffset Until);
 public sealed record EditorialPlanStep(string Kind, string Creator, string[] Reviewers, string Director,
     int MaxRounds, double MinimumScore, int MaximumCalls);
@@ -197,7 +197,9 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
             changes.Select(c => c.Path).Distinct().Count() != changes.Length)
             throw new DomainException("Scaffold changes must reference existing unique scaffold paths.");
         var replacements = changes.ToDictionary(c => c.Path);
-        return p.SetScript(files.Select(f => replacements.GetValueOrDefault(f.Path) ?? f).ToArray());
+        return p.SetScript(files.Where(f => replacements.ContainsKey(f.Path) ||
+            !p.Artifacts.Any(a => string.Equals(a.Path, f.Path, StringComparison.OrdinalIgnoreCase)))
+            .Select(f => replacements.GetValueOrDefault(f.Path) ?? f).ToArray());
     }
     private static string NormalizeCandidate(SoftwareProject p, EditorialRun run, string response)
     {
@@ -255,12 +257,12 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
                 {
                     "design" => "{\"features\":[{\"id\":\"slug\",\"name\":\"Name\",\"description\":\"Requirements\",\"children\":[],\"acceptanceCriteria\":[\"Criterion\"],\"flows\":[{\"id\":\"flow\",\"description\":\"Scenario\",\"featureIds\":[\"slug\"],\"steps\":[\"Step\"],\"expected\":\"Result\"}]}]}",
                     "scaffold" => "{\"artifacts\":[{\"path\":\"existing scaffold path\",\"content\":\"complete replacement\"}]}. Return an empty artifacts array if the generated scaffold needs no changes.",
-                    "tests" => "{\"artifacts\":[{\"path\":\"tests/...\",\"content\":\"complete file\"}]}. Write failing xUnit or Playwright and native tests before code. Include flow IDs.",
+                    "tests" => "{\"artifacts\":[{\"path\":\"tests/...\",\"content\":\"complete file\"}]}. Write failing xUnit or Playwright and native tests before code. Include the literal marker [flow:FLOW-ID] in each test display name to map it to its approved flow.",
                     "code" => "{\"artifacts\":[{\"path\":\"src/...\",\"content\":\"complete file\"}]}. Implement the verified failing tests using DDD. Do not change tests.",
                     _ => "{\"review\":\"Markdown review of evidence, risks and coverage\"}"
                 };
                 var response = await Call(r.Lineup.Creator, "Create the " + r.Kind + " deliverable. Return only JSON matching " + shape +
-                    (r.FeatureId is null ? "" : " Work only on feature " + r.FeatureId + ". For design return exactly that feature."),
+                    (r.FeatureId is null ? "" : " Work only on feature " + r.FeatureId + ". For design return exactly that feature. For tests include its flow IDs and relevant cross-feature flows. Preserve previous work when replacing a file."),
                     new { context, featureId = r.FeatureId, ideas = r.Ideas, previous = last?.Candidate, decision = last?.Decision,
                         scaffold = r.Kind == "scaffold" ? Scaffold.Generate(p).Select(a => new { a.Path, content = Clip(a.Content, 300) }) : null }, ct);
                 var candidate = NormalizeCandidate(p, r, response);
@@ -399,6 +401,11 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
         var features = Clip(Encode(selected is null ? p.Features : new[] { selected }), 12000);
         var decisions = (await Memory(projectId, ct)).OrderByDescending(d => Score(d.Topic + " " + d.Reason)).Take(12)
             .Select(d => d with { Reason = Clip(d.Reason, 600) }).ToArray();
+        var research = (await store.List<ResearchNote>("research", ct)).Select(x => x.Value)
+            .Where(n => n.ProjectId == projectId && n.Status == "approved")
+            .OrderByDescending(n => Score(n.Topic + " " + n.Finding)).Take(4)
+            .Select(n => n with { Finding = Clip(n.Finding, 1200), Sources = n.Sources.Take(4)
+                .Select(s => s with { Evidence = Clip(s.Evidence, 400) }).ToArray() }).ToArray();
         var preferred = (query ?? "").ToLowerInvariant() switch
         {
             "design" => new[] { "specs/", "docs/" },
@@ -412,7 +419,7 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
             (preferred.Any(prefix => a.Path.StartsWith(prefix, StringComparison.Ordinal)) ? 5 : 0) -
             (a.Path.StartsWith(".agents/", StringComparison.Ordinal) || a.Path.StartsWith(".specify/", StringComparison.Ordinal) ? 5 : 0);
         var files = new List<ContextFile>(); var remaining = Math.Min(24000, 48000 - summary.Length - features.Length -
-            decisions.Sum(d => d.Topic.Length + d.Reason.Length + 30));
+            decisions.Sum(d => d.Topic.Length + d.Reason.Length + 30) - Encode(research).Length);
         foreach (var a in p.Artifacts.OrderByDescending(Relevance)
             .ThenBy(a => a.Path, StringComparer.Ordinal))
         {
@@ -421,8 +428,8 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
             files.Add(new(a.Path, content, content.Length < a.Content.Length)); remaining -= content.Length + a.Path.Length;
         }
         var chars = summary.Length + features.Length + files.Sum(f => f.Path.Length + f.Content.Length) +
-            decisions.Sum(d => d.Topic.Length + d.Reason.Length + 30);
+            decisions.Sum(d => d.Topic.Length + d.Reason.Length + 30) + Encode(research).Length;
         return new(summary, features, [.. files], decisions, Math.Max(1, (chars + 3) / 4),
-            files.Count < p.Artifacts.Length || files.Any(f => f.Truncated) || Encode(p.Features).Length > 12000);
+            files.Count < p.Artifacts.Length || files.Any(f => f.Truncated) || Encode(p.Features).Length > 12000, research);
     }
 }

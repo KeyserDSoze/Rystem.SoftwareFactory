@@ -18,14 +18,14 @@ process = subprocess.Popen(["dotnet", "src/backend/Applications/bin/Debug/net11.
                            cwd=root, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def call(path, body=None, authenticated=True, binary=False):
-    headers = {"Authorization": "Bearer " + token} if authenticated else {}
+def call(path, body=None, authenticated=True, binary=False, credential=None):
+    headers = {"Authorization": "Bearer " + (credential or token)} if authenticated else {}
     if body is not None:
         headers["Content-Type"] = "application/json"
     request = Request(base + path, data=json.dumps(body).encode() if body is not None else None, headers=headers)
     with urlopen(request, timeout=30) as response:
         data = response.read()
-        return data if binary else json.loads(data)
+        return data if binary else json.loads(data) if data else None
 
 
 try:
@@ -44,6 +44,24 @@ try:
         raise AssertionError("Anonymous access was accepted.")
     except HTTPError as exc:
         assert exc.code == 401
+    worker = call("/api/workers", {"name": "Integration PC", "capabilities": ["dotnet"]})
+    credential = worker["token"]
+    assert credential not in json.dumps(call("/api/workers"))
+    assert call("/api/worker/jobs/claim", {"capabilities": ["dotnet"]}, credential=credential) is None
+    for path, body in (("/api/projects", None), ("/api/worker/jobs/claim", {"capabilities": ["react"]})):
+        try:
+            call(path, body, credential=credential)
+            raise AssertionError("Worker exceeded its authorization.")
+        except HTTPError as exc:
+            assert exc.code in (400, 401)
+    call("/api/workers/" + worker["worker"]["id"] + "/revoke", {})
+    try:
+        call("/api/worker/jobs/claim", {"capabilities": ["dotnet"]}, credential=credential)
+        raise AssertionError("Revoked worker was accepted.")
+    except HTTPError as exc:
+        assert exc.code == 401
+    rpc = call("/api/mcp", {"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+    assert rpc["result"]["protocolVersion"] == "2025-03-26"
     suite = call("/api/suites", {"name": "Suite"})
     project = call("/api/projects", {"name": "Inventory", "brief": "Track stock", "suiteId": suite["id"], "platforms": ["dotnet"]})
     path = "/api/projects/" + project["value"]["id"]

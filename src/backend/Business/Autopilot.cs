@@ -77,13 +77,13 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
     }
 
     private async Task<AutopilotSession> EditorialStep(AutopilotSession session, Stored<SoftwareProject> project,
-        string kind, CancellationToken ct)
+        string kind, CancellationToken ct, string? featureId = null)
     {
         if (editorial is null) throw new DomainException("The editorial engine is unavailable.");
         var runs = await editorial.Runs(session.ProjectId, ct);
         var run = runs.FirstOrDefault(x => x.Value.BaseRevision == project.Revision && x.Value.Kind == kind &&
-            x.Value.FeatureId is null && x.Value.PilotStartedAt == session.StartedAt && x.Value.Phase is not ("cancelled" or "applied"));
-        run ??= await editorial.Start(session.ProjectId, project.Revision, kind, null, ct, session.StartedAt);
+            x.Value.FeatureId == featureId && x.Value.PilotStartedAt == session.StartedAt && x.Value.Phase is not ("cancelled" or "applied"));
+        run ??= await editorial.Start(session.ProjectId, project.Revision, kind, featureId, ct, session.StartedAt);
         if (run.Value.Phase == "awaiting-approval")
         {
             if (!session.AutoApplyEditorial)
@@ -117,14 +117,24 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
             {
                 var project = await factory.Project(session.ProjectId, ct);
                 var p = project.Value;
-                var editorialKind = p.Stage switch
+                string? featureId = null;
+                string? editorialKind = p.Stage switch
                 {
                     ProjectStage.Draft => "design", ProjectStage.DesignApproved => "scaffold",
-                    ProjectStage.ScriptApproved => "tests", ProjectStage.RedVerified => "code",
                     ProjectStage.GreenVerified => "review", _ => null
                 };
+                if (session.UseEditorial && p.Stage is ProjectStage.ScriptApproved or ProjectStage.TestsReady or
+                    ProjectStage.RedVerified or ProjectStage.CodeReady)
+                {
+                    var kind = p.Stage is ProjectStage.ScriptApproved or ProjectStage.TestsReady ? "tests" : "code";
+                    var applied = (await editorial!.Runs(p.Id, ct)).Where(r => r.Value.Kind == kind &&
+                        r.Value.PilotStartedAt == session.StartedAt && r.Value.Phase == "applied")
+                        .Select(r => r.Value.FeatureId).ToHashSet(StringComparer.Ordinal);
+                    featureId = FeaturePlanner.Plan(p.Features).FirstOrDefault(f => !applied.Contains(f.Id))?.Id;
+                    if (featureId is not null) editorialKind = kind;
+                }
                 if (session.UseEditorial && editorialKind is not null)
-                    next = await EditorialStep(claimed, project, editorialKind, ct);
+                    next = await EditorialStep(claimed, project, editorialKind, ct, featureId);
                 else switch (p.Stage)
                 {
                     case ProjectStage.Draft:

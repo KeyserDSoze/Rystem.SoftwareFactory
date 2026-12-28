@@ -39,3 +39,20 @@ Squadre AI contiene i profili editoriali. Impostazioni mostra l’utilizzo dei p
 ## Note operative
 
 L’esecutore deve essere in funzione. La verifica nativa richiede un worker nativo configurato separatamente. Mantieni privati i token e usa HTTPS per l’accesso remoto.
+
+## PC di verifica remoti
+
+In Impostazioni registra il PC con le piattaforme installate. Copia il token
+mostrato una sola volta e installa il client della release. Il PC interroga
+l'API tramite HTTPS ed esegue i test gestiti in Docker. Le piattaforme native
+richiedono il worker con VM dedicate.
+
+![PC di verifica](../images/workers-it.png)
+
+In Qualità e test seleziona un progetto ed espandi i risultati. I nomi con
+`[flow:ID-FLUSSO]` sono associati ai flussi approvati. I flussi senza test
+associati sono segnalati.
+
+![Risultati qualità](../images/quality-it.png)
+
+La guida alla verifica remota nel repository spiega installazione e recupero.

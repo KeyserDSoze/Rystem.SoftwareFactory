@@ -46,7 +46,51 @@ try
     var platform = LocalPaths.Platform;
     if (command == "help")
     {
-        Console.WriteLine("Factory.Local install [--allow-pages] [--no-autostart] | start | run | stop | status | open | config | uninstall");
+        Console.WriteLine("Factory.Local install [--allow-pages] [--no-autostart] | start | run | stop | status | open | config | uninstall | worker [--allow-insecure-http] | worker-install [--allow-insecure-http] | worker-run | worker-uninstall");
+        return 0;
+    }
+    if (command is "worker" or "worker-install" or "worker-run")
+    {
+        if (args.Skip(1).Any(a => a != "--allow-insecure-http") || (command == "worker-run" && args.Length > 1))
+            throw new InvalidOperationException("Unknown worker option.");
+        var config = command == "worker-run" ? WorkerConfiguration.Load(home) :
+            new WorkerConfiguration(Environment.GetEnvironmentVariable("FACTORY_WORKER_URL") ?? "",
+                Environment.GetEnvironmentVariable("FACTORY_WORKER_TOKEN") ?? "", args.Contains("--allow-insecure-http"));
+        var endpoint = WorkerEndpoint.Parse(config.Url, config.AllowInsecureHttp);
+        if (string.IsNullOrWhiteSpace(config.Token) || !config.Token.StartsWith("sfw_", StringComparison.Ordinal))
+            throw new InvalidOperationException("Set FACTORY_WORKER_TOKEN to the registered worker credential.");
+        if (endpoint.Scheme == "http" && !endpoint.IsLoopback)
+            Console.Error.WriteLine("Warning: HTTP exposes credentials and code to the network.");
+        if (command == "worker-install")
+        {
+            var version = File.ReadAllText(Path.Combine(source, "bundle-version.txt")).Trim();
+            if (version.Length == 0 || version.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-')) || version is "." or "..")
+                throw new InvalidOperationException("Invalid bundle version.");
+            var destination = Path.Combine(WorkerConfiguration.DirectoryPath(home), "releases", version);
+            var executable = Path.Combine(destination, "client", LocalPaths.ExecutableName(platform));
+            if (!File.Exists(Path.Combine(source, "stack", "docker", "runner.Dockerfile")))
+                throw new InvalidOperationException("Use a complete release bundle.");
+            if (!Directory.Exists(destination)) CopyBundle(source, destination);
+            if (!File.Exists(executable)) throw new InvalidOperationException("Worker executable missing.");
+            await Startup.StopManaged(ct.Token, worker: true);
+            config.Save(home);
+            await Startup.Register(executable, ct.Token, worker: true);
+            if (!await Startup.StartManaged(ct.Token, worker: true)) Commands.Spawn(executable, "worker-run");
+            Console.WriteLine("Worker installed for this user.");
+            return 0;
+        }
+        var worker = new ManagedWorker(new LocalStack(Path.Combine(WorkerConfiguration.DirectoryPath(home), "runtime"), source), endpoint, config.Token);
+        await worker.Prepare(ct.Token);
+        Console.WriteLine("Worker ready. Press Ctrl+C to stop.");
+        await worker.Serve(ct.Token);
+        return 0;
+    }
+    if (command == "worker-uninstall")
+    {
+        await Startup.StopManaged(ct.Token, worker: true);
+        await Startup.Remove(ct.Token, worker: true);
+        if (File.Exists(WorkerConfiguration.FilePath(home))) File.Delete(WorkerConfiguration.FilePath(home));
+        Console.WriteLine("Worker startup and credential removed. Stop any manually started worker.");
         return 0;
     }
     if (command == "install")

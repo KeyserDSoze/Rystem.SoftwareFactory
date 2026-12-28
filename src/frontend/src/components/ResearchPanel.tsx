@@ -1,0 +1,48 @@
+import { useCallback, useEffect, useState } from 'react';
+import { request, type Stored } from '../lib/api';
+import { Button } from './ui/button';
+import { Card } from './ui/card';
+import { Input, Textarea } from './ui/input';
+
+type Note = { id: string; topic: string; finding: string; sources: { url: string; evidence: string }[];
+  status: string; decision: string | null };
+
+export function ResearchPanel({ projectId, italian }: { projectId: string; italian: boolean }) {
+  const [notes, setNotes] = useState<Stored<Note>[]>([]);
+  const [topic, setTopic] = useState('');
+  const [finding, setFinding] = useState('');
+  const [url, setUrl] = useState('');
+  const [evidence, setEvidence] = useState('');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const refresh = useCallback(async () => setNotes(await request<Stored<Note>[]>('/projects/' + projectId + '/research')), [projectId]);
+  useEffect(() => { void refresh().catch(e => setError(String(e))); }, [refresh]);
+  async function perform(action: () => Promise<void>) {
+    setBusy(true); setError('');
+    try { await action(); await refresh(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
+  return <Card className="panel"><details><summary>{italian ? 'Ricerca e fonti' : 'Research and sources'} · {notes.length}</summary>
+    {error && <p role="alert">{error}</p>}
+    <form onSubmit={e => { e.preventDefault(); void perform(async () => {
+      await request('/projects/' + projectId + '/research', 'POST', { topic, finding, sources: [{ url, evidence }],
+        synthesize: !finding.trim() });
+      setTopic(''); setFinding(''); setUrl(''); setEvidence('');
+    }); }}>
+      <label>{italian ? 'Tema' : 'Topic'}<Input required maxLength={200} value={topic} onChange={e => setTopic(e.target.value)}/></label>
+      <label>HTTPS URL<Input required type="url" value={url} onChange={e => setUrl(e.target.value)}/></label>
+      <label>{italian ? 'Evidenza dalla fonte' : 'Source evidence'}<Textarea required maxLength={4000} value={evidence} onChange={e => setEvidence(e.target.value)}/></label>
+      <label>{italian ? 'Conclusione, vuota per sintesi AI' : 'Finding, leave empty for AI synthesis'}<Textarea maxLength={12000} value={finding} onChange={e => setFinding(e.target.value)}/></label>
+      <Button disabled={busy}>{italian ? 'Proponi ricerca' : 'Propose research'}</Button>
+    </form>
+    {notes.map(n => <div className="job" key={n.value.id}><strong>{n.value.topic}</strong> · {n.value.status}
+      <p>{n.value.finding}</p>{n.value.sources.map(s => <p key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.url}</a> · {s.evidence}</p>)}
+      {n.value.decision && <p>{n.value.decision}</p>}
+      {n.value.status === 'pending' && <><label>{italian ? 'Motivo della decisione' : 'Decision reason'}<Input value={reason} onChange={e => setReason(e.target.value)}/></label>
+        {[true, false].map(approve => <Button key={String(approve)} variant="secondary" disabled={busy || !reason.trim()} onClick={() => void perform(async () => {
+          await request('/research/' + n.value.id + '/decide', 'POST', { revision: n.revision, approve, reason }); setReason('');
+        })}>{approve ? italian ? 'Approva' : 'Approve' : italian ? 'Rifiuta' : 'Reject'}</Button>)}</>}
+    </div>)}
+  </details></Card>;
+}

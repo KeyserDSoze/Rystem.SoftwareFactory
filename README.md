@@ -75,3 +75,11 @@ The API requires an administrator token. The runner uses a separate token. Keep 
 Install the per-user Windows, macOS or Linux client from the [download portal](https://keyserdsoze.github.io/Rystem.SoftwareFactory/install.html). See [Software Factory Local](docs/local-client.md) for startup, security and updates.
 
 The [bootstrap scripts](docs/bootstrap.md) can prepare Docker and Compose on supported systems.
+
+## Remote verification and GitHub
+
+Register verification PCs in Settings and inspect individual results and flow
+coverage in Quality. The [remote verification guide](docs/remote-verification.md)
+covers HTTPS transfer, installation, startup and isolation. The
+[repository workflow](docs/repository-workflow.md) covers GitHub import,
+reviewed pull requests, contextual MCP and the CLI.

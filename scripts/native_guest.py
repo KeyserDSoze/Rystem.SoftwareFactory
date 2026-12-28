@@ -43,11 +43,13 @@ def extract(archive, root):
             target.write_bytes(z.read(item))
 
 
-def result(platform, total, failures, code=0, detail=""):
+def result(platform, total, failures, code=0, detail="", checks=None):
     if total < 1 or failures > total or failures < 0 or (code != 0 and not failures):
         raise RuntimeError(f"{platform}: no valid test results. {detail}")
     return {"passed": failures == 0 and code == 0, "expectedFailure": failures > 0,
-            "summary": f"{platform}: {total} executed, {failures} failed.", "infrastructureError": False}
+            "summary": f"{platform}: {total} executed, {failures} failed.", "infrastructureError": False,
+            "checks": checks if checks is not None else [{"name": f"{platform} test summary ({total} executed)",
+                "status": "failed" if failures else "passed", "platform": platform.lower()}]}
 
 
 def ios(root, tools, temp):
@@ -64,7 +66,16 @@ def ios(root, tools, temp):
     code, output = run(common + ["test-without-building", "-resultBundlePath", str(bundle)], project)
     data = json.loads(require([tools.get("xcrun", "xcrun"), "xcresulttool", "get", "test-results",
                                "summary", "--path", str(bundle)], project))
-    return result("iOS", int(data["passedTests"]) + int(data["failedTests"]), int(data["failedTests"]), code, output)
+    tree = json.loads(require([tools.get("xcrun", "xcrun"), "xcresulttool", "get", "test-results",
+                               "tests", "--path", str(bundle)], project))
+    def cases(nodes):
+        for node in nodes:
+            status = {"Passed": "passed", "Failed": "failed", "Skipped": "skipped"}.get(node.get("result"))
+            if node.get("nodeType") == "Test Case" and status:
+                yield {"name": str(node.get("name", "iOS test"))[:500], "status": status, "platform": "ios"}
+            yield from cases(node.get("children", []))
+    checks = list(cases(tree.get("testNodes", [])))
+    return result("iOS", int(data["passedTests"]) + int(data["failedTests"]), int(data["failedTests"]), code, output, checks or None)
 
 
 def android(root, tools, temp):
@@ -104,6 +115,7 @@ def android_tests(root, tools, temp):
         codes.append(code)
         logs.append(output)
     counts = []
+    checks = []
     for pattern in ("app/build/test-results/testDebugUnitTest/**/*.xml",
                     "app/build/outputs/androidTest-results/connected/**/*.xml"):
         reports = list(project.glob(pattern))
@@ -115,11 +127,16 @@ def android_tests(root, tools, temp):
         if not executed:
             raise RuntimeError("Android reported no executed tests.")
         counts.append((len(executed), failed))
+        for case in cases:
+            status = ("skipped" if case.find("skipped") is not None else
+                      "failed" if case.find("failure") is not None or case.find("error") is not None else "passed")
+            checks.append({"name": (case.get("classname", "") + "." + case.get("name", "Android test"))[:500],
+                           "status": status, "platform": "android"})
     total = sum(c[0] for c in counts)
     failures = sum(c[1] for c in counts)
     if any(codes) and not failures:
         raise RuntimeError("Gradle failed without a failing test. " + "\n".join(logs)[-4000:])
-    return result("Android", total, failures, int(any(codes)), "\n".join(logs))
+    return result("Android", total, failures, int(any(codes)), "\n".join(logs), checks)
 
 
 def unreal(root, tools, temp):
@@ -139,7 +156,9 @@ def unreal(root, tools, temp):
     tests = data.get("tests", [])
     if not tests or any(t.get("state") not in ("Success", "Fail") for t in tests):
         raise RuntimeError("Unreal did not finish its automation tests. " + output)
-    return result("Unreal", len(tests), sum(t["state"] == "Fail" for t in tests), code, output)
+    return result("Unreal", len(tests), sum(t["state"] == "Fail" for t in tests), code, output,
+                  [{"name": str(t.get("fullTestPath", t.get("testDisplayName", "Unreal test")))[:500],
+                    "status": "failed" if t["state"] == "Fail" else "passed", "platform": "unreal"} for t in tests])
 
 
 def blender(root, tools, temp):
@@ -153,7 +172,7 @@ def blender(root, tools, temp):
     data = json.loads(report.read_text())
     if data["errors"]:
         raise RuntimeError("Blender test errors. " + data["details"])
-    return result("Blender", data["total"], data["failures"], code, data["details"])
+    return result("Blender", data["total"], data["failures"], code, data["details"], data.get("checks"))
 
 
 def main():

@@ -7,6 +7,9 @@ import { CopilotPanel, CopilotTools } from './components/CopilotPanel';
 import { TeamPlanner } from './components/TeamPlanner';
 import { EditorialSettings, EditorialWorkspace, VersionHistory } from './components/EditorialWorkspace';
 import { AiUsagePanel } from './components/AiUsage';
+import { WorkerManager, JobEvidence } from './components/WorkerManager';
+import { RepositoryImport, RepositoryPublish } from './components/RepositoryPanel';
+import { ResearchPanel } from './components/ResearchPanel';
 import { actionsFor, type Stage } from './lib/stages';
 import { apiBase, normalizeApiBase, defaultSettings, download, request, tasks, type Autopilot, type PlanStep, type Feature, type Job, type Project, type Settings, type Stored, type Suite } from './lib/api';
 
@@ -86,9 +89,23 @@ function HeroArt() {
   </svg>;
 }
 
+function FeaturePlan({ id, italian }: { id: string; italian: boolean }) {
+  const [plan, setPlan] = useState<{ id: string; name: string; dependsOn: string[]; flowIds: string[] }[] | null>(null);
+  const [error, setError] = useState('');
+  return <details onToggle={e => {
+    if (e.currentTarget.open && !plan) void request<NonNullable<typeof plan>>('/projects/' + id + '/feature-plan')
+      .then(setPlan).catch(e => setError(String(e)));
+  }}><summary>{italian ? 'Ordine delle funzionalità e flussi' : 'Feature order and flows'}</summary>
+    {error && <p role="alert">{error}</p>}
+    <ol>{plan?.map(p => <li key={p.id}><strong>{p.name}</strong> · {p.id}
+      <p>{p.dependsOn.join(', ') || '—'} · {p.flowIds.join(', ')}</p></li>)}</ol>
+  </details>;
+}
+
 function FeatureTree({ items }: { items: Feature[] }) {
   return <ul className="feature-tree">{items.map(f => <li key={f.id}>
     <strong>{f.name}</strong><p>{f.description}</p>
+    {f.dependsOn?.length ? <p>Dependencies · {f.dependsOn.join(', ')}</p> : null}
     {f.acceptanceCriteria?.length ? <ul>{f.acceptanceCriteria.map(c => <li key={c}>{c}</li>)}</ul> : null}
     {f.flows?.map(flow => <details key={flow.id}><summary>{flow.id} · {flow.description}</summary><ol>{flow.steps.map((step, i) => <li key={i}>{step}</li>)}</ol><p>{flow.expected}</p></details>)}
     {f.children.length > 0 && <FeatureTree items={f.children}/>}
@@ -287,6 +304,9 @@ export default function App() {
           <section className="hero"><div className="hero-copy"><div className="hero-tag"><Icon name="spark" size={15}/> AUTOPILOT</div>
             <h2>{t.hero}</h2><p>{t.intro}</p><Pipeline labels={[t.design, t.script, t.build]}/></div><HeroArt/></section>
           <p><a href={import.meta.env.BASE_URL + 'install.html'}>{lang === 'it' ? 'Installa Software Factory sul PC' : 'Install Software Factory on this computer'} →</a></p>
+          {connected && <RepositoryImport italian={lang === 'it'} suites={suites} onImported={p => {
+            setProjects(old => [...old, p]); openProject(p);
+          }}/>}
           <div className="section-heading"><div><div className="eyebrow">{t.workspace}</div><h2>{t.portfolio}</h2></div>
             <span className="count">{projects.length}</span></div>
           {projects.length === 0 ? <Card className="empty"><div className="empty-icon"><Icon name="folder" size={27}/></div>
@@ -301,6 +321,7 @@ export default function App() {
           <div className="page-heading"><div><div className="eyebrow">{project.stage}</div><h1>{project.name}</h1></div>
             <Button variant="secondary" disabled={busy || project.stage === 'Draft'} onClick={() => void perform(() => download(project.id))}><Icon name="download" size={17}/>{t.archive}</Button></div>
           <p className="lead">{project.brief}</p>
+          <RepositoryPublish project={project} revision={selected.revision} italian={lang === 'it'}/>
           <Card className="panel"><div className="section-heading"><h2>{t.workflow}</h2><span className="pill">{project.stage}</span></div>
             <Pipeline labels={t.stages}/><div className="action-row">
               {actionName && autopilot?.status !== 'running' && <Button disabled={busy} onClick={() => action(actionName === 'run' ? 'run' : actionName)}><Icon name={actionName === 'verify' ? 'flask' : 'spark'} size={17}/>{actionLabel}</Button>}
@@ -333,11 +354,13 @@ export default function App() {
             <details><summary>{lang === 'it' ? 'Checkpoint delle chiamate AI' : 'AI call checkpoints'} · {checkpoints.length}</summary>
               {checkpoints.map((c, i) => <p key={i}>{c.task} · {c.roleId} · {c.round} · r{c.projectRevision} · {new Date(c.completedAt).toLocaleString()}</p>)}</details>
           </Card>
+          <ResearchPanel key={project.id} projectId={project.id} italian={lang === 'it'}/>
           <EditorialWorkspace project={project} revision={selected.revision} italian={lang === 'it'} running={autopilot?.status === 'running'} requestedRun={editorialSelection}
             onApplied={() => refreshProject(project.id)}/>
           <VersionHistory project={project} revision={selected.revision} italian={lang === 'it'}
             busyWithAutopilot={autopilot?.status === 'running' || autopilot?.status === 'waiting'} onRestored={() => refreshProject(project.id)}/>
           {project.features.length > 0 && <Card className="panel"><h2>{t.features}</h2><FeatureTree items={project.features}/>
+            <FeaturePlan key={project.id + ':' + selected.revision} id={project.id} italian={lang === 'it'}/>
             {project.stage === 'DesignReady' && (designEdit === null
               ? <Button variant="secondary" onClick={() => setDesignEdit(JSON.stringify(project.features, null, 2))}>Edit design</Button>
               : <><Textarea aria-label="Feature design JSON" value={designEdit} onChange={e => setDesignEdit(e.target.value)}/>
@@ -347,7 +370,7 @@ export default function App() {
                   setSelected(updated); setProjects(old => old.map(p => p.value.id === project.id ? updated : p)); setDesignEdit(null);
                 })}>Save design</Button><Button variant="secondary" onClick={() => setDesignEdit(null)}>{t.cancel}</Button></div></>)}
           </Card>}
-          <Card className="panel"><h2>{t.evidence}</h2>{jobs.length ? jobs.map(j => <div className="job" key={j.id}><span className="pill">{j.phase} · {j.status}</span>{j.summary && <pre>{j.summary}</pre>}</div>) : <p>{t.noEvidence}</p>}</Card>
+          <Card className="panel"><h2>{t.evidence}</h2>{jobs.length ? jobs.map(j => <JobEvidence key={j.id} job={j} italian={lang === 'it'}/>) : <p>{t.noEvidence}</p>}</Card>
           {project.artifacts.length > 0 && <Card className="panel"><h2>{t.artifacts}</h2><select className="ui-input" value={artifactPath} onChange={e => setArtifactPath(e.target.value)}>
             <option value="">{t.select}</option>{project.artifacts.map(a => <option key={a.path}>{a.path}</option>)}</select>
             {artifactPath && <pre>{project.artifacts.find(a => a.path === artifactPath)?.content}</pre>}</Card>}
@@ -366,7 +389,7 @@ export default function App() {
             const id = e.target.value; setQualityId(id); setJobs([]);
             if (id) void perform(async () => setJobs(await request<Job[]>(`/projects/${id}/jobs`)));
           }}><option value="">{t.select}</option>{projects.map(p => <option value={p.value.id} key={p.value.id}>{p.value.name}</option>)}</select></label>
-          {qualityId && (jobs.length ? jobs.map(j => <div className="job" key={j.id}><span className="pill">{j.phase} · {j.status}</span><pre>{j.summary}</pre></div>) : <p>{t.noEvidence}</p>)}</Card>
+          {qualityId && (jobs.length ? jobs.map(j => <JobEvidence key={j.id} job={j} italian={lang === 'it'}/>) : <p>{t.noEvidence}</p>)}</Card>
         </>}
         {view === 'teams' && <>
           <div className="page-heading"><div><div className="eyebrow">{t.workspace}</div><h1>{t.teams}</h1></div>
@@ -387,6 +410,7 @@ export default function App() {
           <EditorialSettings value={settings.value} italian={lang === 'it'} onChange={editSettings}/>
         </>}
         {view === 'settings' && <>
+          {connected && <WorkerManager italian={lang === 'it'}/>}
           <div className="page-heading"><div><div className="eyebrow">{t.workspace}</div><h1>{t.settings}</h1></div></div>
           <Card className="panel"><h2>{t.connection}</h2><form className="inline-form" onSubmit={e => {
             e.preventDefault(); void perform(async () => {
@@ -407,9 +431,9 @@ export default function App() {
               <label>Provider<select className="ui-input" value={i.provider ?? 'openai-compatible'} onChange={e => editSettings({ ...settings.value, integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, provider: e.target.value } : x) })}>
                 <option value="openai-compatible">OpenAI compatible</option><option value="azure-openai">Azure OpenAI</option><option value="github-models">GitHub Models</option></select></label>
               <label>API version (Azure)<Input value={i.apiVersion ?? ''} onChange={e => editSettings({ ...settings.value, integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, apiVersion: e.target.value } : x) })}/></label>
-              {(['maxInputTokens', 'maxOutputTokens', 'inputPricePerMillion', 'outputPricePerMillion'] as const).map(field => <label key={field}>{field}
+              {(['maxRetries', 'maxInputTokens', 'maxOutputTokens', 'inputPricePerMillion', 'outputPricePerMillion'] as const).map(field => <label key={field}>{field}
                 <Input type="number" min={0} step="any" value={i[field] ?? ''} onChange={e => editSettings({ ...settings.value,
-                  integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, [field]: e.target.value === '' ? null : Number(e.target.value) } : x) })}/></label>)}
+                  integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, [field]: e.target.value === '' ? (field === 'maxRetries' ? 0 : null) : Number(e.target.value) } : x) })}/></label>)}
               <Button variant="ghost" size="sm" onClick={() => editSettings({ ...settings.value, integrations: settings.value.integrations.filter((_, k) => k !== index) })}>{t.remove}</Button>
             </div>)}
             <Button variant="secondary" size="sm" onClick={() => editSettings({ ...settings.value, integrations: [...settings.value.integrations, { id: '', baseUrl: 'https://api.openai.com/v1', model: '', secretId: '' }] })}><Icon name="plus" size={15}/>{t.add}</Button>
