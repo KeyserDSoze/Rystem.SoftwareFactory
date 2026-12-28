@@ -9,7 +9,7 @@ and remaining differences.
 | Brainstorming | Configurable roles, model routes, work candidates and feature hierarchy | Interactive alternatives remain limited |
 | Autopilot | Persistent stages, approval gates, call and repair limits, dependency-ordered tests and code | Whole-project verification follows each phase |
 | Software roles | Catalog of software contributors, configurable AI targets and project manager assignments | Catalog roles require explicit assignment |
-| Squads | Role and stage profiles, independent specialist consultations, reviewers, project managers, rounds, score thresholds and reviewer voting | No full equivalent of GhostWriter preset inheritance |
+| Squads | Role and stage profiles, independent specialist consultations, reviewers, project managers, rounds, score thresholds and reviewer voting | Named inherited presets and project overrides; separate create and acceptance lineups and per-preset budgets remain open |
 | Project team decisions | Findings, project manager decisions, revisions, approval, criterion thresholds, specialist consultations and forked candidates | Project manager research pauses for human approval; no autonomous source verification |
 | Copilot | Contextual page contracts, suggestions, scoped tools, proposals, explicit application, undo and conversation history; opt-in native function calling | Voice and full equivalence of domain-specific handlers remain open |
 | Research | Project manager requests, explicit public search via optional Brave integration, source approval and project-scoped evidence | No page extraction, provider-independent search or automatic fact verification |
@@ -23,7 +23,7 @@ and remaining differences.
 | Hosting | Docker, Kubernetes, Cloudflare-compatible HTTPS and GitHub Pages frontend workflow | Pages requires an independently hosted HTTPS API and workers |
 
 See [remote verification](remote-verification.md), [Copilot](copilot.md),
-[project team](project-work.md) and [repository workflow](repository-workflow.md).
+[project team](project-work.md), [team presets](team-presets.md) and [repository workflow](repository-workflow.md).
 The reference GhostWriter [editorial engine](https://github.com/KeyserDSoze/GhostWriterFramework/blob/main/docs/editorial-engine.md),
 [pilot stages](https://github.com/KeyserDSoze/GhostWriterFramework/blob/main/packages/engine/src/squads/stages.ts)
 and [Copilot page registry](https://github.com/KeyserDSoze/GhostWriterFramework/blob/main/src/narrarium-site/src/assistant/pages/registry.ts)

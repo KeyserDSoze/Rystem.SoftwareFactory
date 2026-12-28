@@ -28,6 +28,15 @@ Autopilot can pause for design and scaffold approval. Set the AI call and repair
 
 ![Copilot panel](../images/copilot-en.png)
 
+## Reusable team presets
+
+In AI teams, create a preset or a variation that inherits its parent. Override
+only the fields you need. Save settings, then open a project and select
+**Project team presets** to choose a lineup for each activity. The team work
+plan shows the resolved roles. Existing runs keep their original lineup.
+
+![Project team presets](../images/team-presets-en.png)
+
 ## Project team workspace
 
 Start an activity from the project workflow or select a feature. Inspect the

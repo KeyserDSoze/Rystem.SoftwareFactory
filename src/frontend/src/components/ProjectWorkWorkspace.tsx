@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { request, type Decision, type ProjectWorkKind, type ProjectTeamProfile, type ProjectWorkRun, type Feature, type Project, type Settings, type Stored } from '../lib/api';
 import { Button } from './ui/button';
 import { SourceDiscovery, type Source } from './SourceDiscovery';
+import { ProjectTeamSelector } from './ProjectTeamSelector';
 import { Input, Textarea } from './ui/input';
 
 const kinds: ProjectWorkKind[] = ['design', 'scaffold', 'tests', 'code', 'review'];
@@ -107,7 +108,15 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
   }, [base]);
   useEffect(() => { void reload().catch(e => setError(String(e.message ?? e))); }, [reload, revision]);
   useEffect(() => { if (requestedRun) { setSelected(requestedRun); void reload().catch(() => undefined); } }, [requestedRun, reload]);
-  useEffect(() => { void request<typeof plan>('/work/plan').then(setPlan).catch(() => undefined); }, []);
+  const [teamVersion, setTeamVersion] = useState(0);
+  const [planError, setPlanError] = useState('');
+  const reloadPlan = useCallback(() => {
+    setPlanError('');
+    void request<typeof plan>(base + '/work/plan').then(setPlan).catch(e => {
+      setPlan([]); setPlanError(String(e.message ?? e));
+    });
+  }, [base]);
+  useEffect(reloadPlan, [reloadPlan, teamVersion]);
   useEffect(() => {
     if (!running) return;
     const timer = window.setInterval(() => { void reload().catch(() => undefined); }, 7000);
@@ -165,6 +174,8 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
   return <section className="ui-card panel work-panel">
     <h2>{tr('Project team workspace', 'Area squadra di progetto')}</h2>
     <p>{tr('Create, review and decide on a deliverable. Apply only after inspecting the candidate.', 'Crea, valuta e decidi sul risultato. Applica dopo aver esaminato la proposta.')}</p>
+    <ProjectTeamSelector key={project.id} projectId={project.id} italian={italian} onSaved={() => setTeamVersion(v => v + 1)}/>
+    {planError && <p role="alert">{planError}</p>}
     <details><summary>{tr('Team work plan', 'Piano della squadra')}</summary>
       {plan.map(p => <p key={p.kind}><strong>{p.kind}</strong> · {p.creator} → {p.reviewers.join(', ')} → {p.projectManager} · {p.maxRounds} × · ≥ {p.minimumScore} · ≤ {p.maximumCalls} AI</p>)}
     </details>

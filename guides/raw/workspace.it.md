@@ -28,6 +28,15 @@ L’autopilot può fermarsi per approvare disegno e struttura. Imposta i limiti 
 
 ![Pannello Copilot](../images/copilot-it.png)
 
+## Preset delle squadre
+
+In Squadre AI crea un preset o una variante che eredita dal padre. Personalizza
+solo i campi necessari. Salva le impostazioni, poi apri un progetto e seleziona
+**Preset delle squadre del progetto** per scegliere la squadra di ogni attività.
+Il piano mostra i ruoli risolti. Le esecuzioni esistenti mantengono la squadra originale.
+
+![Preset delle squadre](../images/team-presets-it.png)
+
 ## Area della squadra di progetto
 
 Avvia un’attività dal flusso del progetto o seleziona una funzionalità.

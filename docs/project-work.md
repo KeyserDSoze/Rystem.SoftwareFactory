@@ -14,6 +14,8 @@ in the default roles. Add catalog roles in AI teams, then assign them to task
 squads or project team profiles. Each role can use its own ordered AI targets.
 Catalog roles do not join default squads automatically.
 
+[Reusable team presets](team-presets.md) support inheritance and per-project selection.
+
 A project team profile selects the lead contributor, independent reviewers,
 project manager, optional consultants, round limit and scoring thresholds.
 The project manager assesses findings, decides whether work proceeds and

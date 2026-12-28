@@ -17,9 +17,14 @@ export type Settings = {
   roles: { id: string; instructions: string; task: string; targets?: { integrationId: string }[]; includeInDefaultSquads?: boolean }[];
   squads?: { id: string; task: string; roleIds: string[]; rounds: number }[] | null;
   projectTeamProfiles?: ProjectTeamProfile[] | null;
+  projectTeamPresets?: ProjectTeamPreset[] | null;
+  projectTeamDefaults?: Partial<Record<ProjectWorkKind, string>> | null;
 };
 export type ProjectWorkKind = 'design' | 'scaffold' | 'tests' | 'code' | 'review';
 export type ProjectTeamProfile = { kind: ProjectWorkKind; creatorRoleId: string; reviewerRoleIds: string[]; projectManagerRoleId: string; maxRounds: number; minimumScore: number; criteriaTargets?: Record<string, number>; minimumReviewerAverage?: number | null; minimumReviewerVotes?: number; consultantRoleIds?: string[]; maxResearchRequests?: number };
+export type ProjectTeamPatch = Partial<Omit<ProjectTeamProfile, 'kind'>> & { clearReviewerAverage?: boolean };
+export type ProjectTeamPreset = { id: string; name: string; kind: ProjectWorkKind; baseId: string | null; overrides: ProjectTeamPatch };
+export type ProjectTeamSelection = { presetIds: Partial<Record<ProjectWorkKind, string>> };
 export type ProjectWorkRun = { id: string; projectId: string; baseRevision: number; kind: ProjectWorkKind; featureId: string | null;
   phase: string; round: number; calls: number; createdAt: string; message: string | null;
   lineup: { creator: { id: string }; reviewers: { id: string }[]; projectManager: { id: string }; maxRounds: number; minimumScore: number; criteriaTargets?: Record<string, number>; minimumReviewerAverage?: number | null; minimumReviewerVotes?: number };

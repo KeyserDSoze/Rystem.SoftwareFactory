@@ -49,6 +49,7 @@ builder.Services.AddHttpClient("github-source", c => c.Timeout = TimeSpan.FromSe
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<Autopilot>();
 builder.Services.AddScoped<ProjectWorkflow>();
+builder.Services.AddScoped<ProjectTeamAssignments>();
 builder.Services.AddScoped<Copilot>();
 builder.Services.AddScoped<McpGateway>();
 builder.Services.AddScoped<ResearchWorkspace>();
@@ -182,6 +183,10 @@ api.MapGet("/projects/{id:guid}/checkpoints", async (Guid id, FactoryService s, 
 });
 api.MapGet("/projects/{id:guid}/proposals", (Guid id, Copilot c, CancellationToken ct) => c.Proposals(id, ct));
 api.MapGet("/team/roles/catalog", () => SoftwareTeamCatalog.Roles);
+api.MapGet("/projects/{id:guid}/team", (Guid id, ProjectTeamAssignments t, CancellationToken ct) => t.Get(id, ct));
+api.MapPut("/projects/{id:guid}/team", (Guid id, ProjectTeamSelectionRequest r, ProjectTeamAssignments t, CancellationToken ct) =>
+    t.Save(id, r.Revision, new(r.PresetIds), ct));
+api.MapGet("/projects/{id:guid}/work/plan", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Plan(ct, id));
 api.MapGet("/projects/{id:guid}/work", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Runs(id, ct));
 api.MapGet("/work/plan", (ProjectWorkflow e, CancellationToken ct) => e.Plan(ct));
 api.MapPost("/projects/{id:guid}/work", (Guid id, ProjectWorkStart r, ProjectWorkflow e, CancellationToken ct) =>
@@ -397,3 +402,5 @@ public sealed record ResearchSearchRequest(string Query);
 public sealed record ResolveResearchRequest(long Revision, bool Approve, string? Finding, ResearchSource[]? Sources, string Reason);
 
 public sealed record DesignMergeRequest(long Revision, Guid SourceId, long SourceRevision, DesignResolution[] Resolutions, string? OrderChoice);
+
+public sealed record ProjectTeamSelectionRequest(long Revision, Dictionary<string, string> PresetIds);

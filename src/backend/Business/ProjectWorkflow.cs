@@ -80,9 +80,9 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         if (featureId is not null && (kind is "scaffold" or "review" || Find(p.Features, featureId) is null))
             throw new DomainException("Select an existing feature for this project work stage.");
     }
-    private static WorkLineup Lineup(FactorySettings settings, string kind)
+    private static WorkLineup Lineup(FactorySettings settings, string kind, string? presetId = null)
     {
-        var profile = settings.ProjectTeamProfiles?.FirstOrDefault(p => p.Kind == kind);
+        var profile = ProjectTeamPresetRules.Resolve(settings, kind, presetId);
         if (profile is not null)
         {
             RoleProfile Role(string id) => settings.Roles.Single(r => r.Id == id);
@@ -117,14 +117,17 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         return (await store.List<ProjectWorkRun>("editorial-run", ct)).Where(r => r.Value.ProjectId == projectId)
             .OrderByDescending(r => r.Value.CreatedAt).ToArray();
     }
-    public async Task<WorkPlanStep[]> Plan(CancellationToken ct)
+    public async Task<WorkPlanStep[]> Plan(CancellationToken ct, Guid? projectId = null)
     {
         var settings = (await factory.Settings(ct)).Value;
+        Dictionary<string, string>? selections = null;
+        if (projectId is Guid id)
+            selections = (await new ProjectTeamAssignments(store, factory).Get(id, ct)).Value.PresetIds;
         var (brainstorm, rounds) = SquadExecution.Plan(settings, "brainstorm");
         var brainstormCalls = Math.Max(1, brainstorm.Length) * rounds;
         return Kinds.Select(kind =>
         {
-            var l = Lineup(settings, kind);
+            var l = Lineup(settings, kind, selections?.GetValueOrDefault(kind));
             return new WorkPlanStep(kind, l.Creator.Id, l.Reviewers.Select(r => r.Id).ToArray(), l.ProjectManager.Id,
                 l.MaxRounds, l.MinimumScore, (2 + l.Reviewers.Length) * (l.MaxRounds + l.MaxResearchRequests) + (l.Consultants?.Length ?? 0) + (kind == "design" ? brainstormCalls : 0));
         }).ToArray();
@@ -136,7 +139,8 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         if (project.Revision != revision) throw new ConcurrencyException();
         CheckStage(project.Value, kind, featureId);
         var settings = (await factory.Settings(ct)).Value;
-        var lineup = Lineup(settings, kind);
+        var selection = (await new ProjectTeamAssignments(store, factory).Get(projectId, ct)).Value;
+        var lineup = Lineup(settings, kind, selection.PresetIds.GetValueOrDefault(kind));
         RoleProfile[] brainstorm = [];
         if (kind == "design" && project.Value.Stage == ProjectStage.Draft)
         {

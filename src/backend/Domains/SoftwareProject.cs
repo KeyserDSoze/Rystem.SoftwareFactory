@@ -244,7 +244,8 @@ public sealed record ProjectTeamProfile(string Kind, string CreatorRoleId, strin
 public sealed record FactorySettings(
     string Language, AiIntegration[] Integrations,
     Dictionary<string, RouteTarget[]> Routes, RoleProfile[] Roles, SquadProfile[]? Squads = null,
-    string[]? CopilotDisabledTools = null, ProjectTeamProfile[]? ProjectTeamProfiles = null)
+    string[]? CopilotDisabledTools = null, ProjectTeamProfile[]? ProjectTeamProfiles = null,
+    ProjectTeamPreset[]? ProjectTeamPresets = null, Dictionary<string, string>? ProjectTeamDefaults = null)
 {
     [JsonPropertyName("editorialProfiles"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ProjectTeamProfile[]? LegacyTeamProfiles { get => null; init { if (value is not null) ProjectTeamProfiles = value; } }
@@ -310,6 +311,7 @@ public sealed record FactorySettings(
             p.MaxResearchRequests is < 0 or > 3 ||
             p.MaxRounds is < 1 or > 5 || !double.IsFinite(p.MinimumScore) || p.MinimumScore is < 0 or > 10) ||
             profiles.Select(p => p.Kind).Distinct().Count() != profiles.Length)
-            throw new DomainException("ProjectWork profiles require valid roles, unique kinds, one to five rounds and a score from 0 to 10.");
+            throw new DomainException("Project team profiles require valid roles, unique kinds, one to five rounds and a score from 0 to 10.");
+        if (ProjectTeamPresets is not null || ProjectTeamDefaults is not null) ProjectTeamPresetRules.Validate(this);
     }
 }

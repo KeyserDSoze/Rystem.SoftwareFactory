@@ -6,6 +6,7 @@ import { Icon } from './components/icons';
 import { CopilotPanel, CopilotTools } from './components/CopilotPanel';
 import { TeamPlanner } from './components/TeamPlanner';
 import { TeamRoleCatalog } from './components/TeamRoleCatalog';
+import { TeamPresets } from './components/TeamPresets';
 import { ProjectTeamSettings, ProjectWorkWorkspace, VersionHistory } from './components/ProjectWorkWorkspace';
 import { AiUsagePanel } from './components/AiUsage';
 import { WorkerManager, JobEvidence } from './components/WorkerManager';
@@ -422,6 +423,7 @@ export default function App() {
           </Card>
           <Card className="panel"><TeamPlanner value={settings.value} italian={lang === 'it'} onChange={editSettings}/></Card>
           <ProjectTeamSettings value={settings.value} italian={lang === 'it'} onChange={editSettings}/>
+          <TeamPresets value={settings.value} italian={lang === 'it'} onChange={editSettings}/>
         </>}
         {view === 'settings' && <>
           {connected && <WorkerManager italian={lang === 'it'}/>}
@@ -466,6 +468,7 @@ export default function App() {
               <select aria-label="Role task" className="ui-input" value={r.task} onChange={e => editSettings({ ...settings.value, roles: settings.value.roles.map((x, k) => k === index ? { ...x, task: e.target.value } : x) })}>{tasks.map(x => <option key={x}>{x}</option>)}</select></div>)}
             <TeamPlanner value={settings.value} italian={lang === 'it'} onChange={editSettings}/>
             <ProjectTeamSettings value={settings.value} italian={lang === 'it'} onChange={editSettings}/>
+          <TeamPresets value={settings.value} italian={lang === 'it'} onChange={editSettings}/>
           </Card>
           <AiUsagePanel connected={connected} italian={lang === 'it'}/>
           <CopilotTools connected={connected} italian={lang === 'it'} onSaved={() => {
