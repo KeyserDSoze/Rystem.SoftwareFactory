@@ -35,6 +35,24 @@ export function EditorialSettings({ value, onChange, italian }: {
         <Input defaultValue={p.reviewerRoleIds.join(', ')} onChange={e => update(i, { reviewerRoleIds: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })}/></label>
       <label>{tr('Maximum rounds', 'Cicli massimi')}<Input type="number" min={1} max={5} value={p.maxRounds} onChange={e => update(i, { maxRounds: +e.target.value })}/></label>
       <label>{tr('Minimum score', 'Punteggio minimo')}<Input type="number" min={0} max={10} step={0.5} value={p.minimumScore} onChange={e => update(i, { minimumScore: +e.target.value })}/></label>
+      <label>{tr('Reviewer average threshold', 'Soglia media revisori')}<Input type="number" min={0} max={10} step={0.5}
+        value={p.minimumReviewerAverage ?? ''} onChange={e => update(i, { minimumReviewerAverage: e.target.value === '' ? null : +e.target.value,
+          minimumReviewerVotes: e.target.value === '' ? 0 : p.minimumReviewerVotes })}/></label>
+      <label>{tr('Minimum passing votes', 'Voti favorevoli minimi')}<Input type="number" min={0} max={p.reviewerRoleIds.length}
+        value={p.minimumReviewerVotes ?? 0} onChange={e => update(i, { minimumReviewerVotes: +e.target.value })}/></label>
+      <h3>{tr('Criterion targets', 'Soglie per criterio')}</h3>
+      {Object.entries(p.criteriaTargets ?? {}).map(([criterion, target]) => <div key={criterion}>
+        <label>{criterion}<Input type="number" min={0} max={10} step={0.5} value={target} onChange={e => update(i, {
+          criteriaTargets: { ...p.criteriaTargets, [criterion]: +e.target.value } })}/></label>
+        <Button variant="ghost" size="sm" onClick={() => update(i, { criteriaTargets: Object.fromEntries(
+          Object.entries(p.criteriaTargets ?? {}).filter(([k]) => k !== criterion)) })}>{tr('Remove', 'Rimuovi')}</Button>
+      </div>)}
+      <Button variant="secondary" size="sm" disabled={Object.keys(p.criteriaTargets ?? {}).length >= 20} onClick={() => {
+        let n = 1; while (Object.hasOwn(p.criteriaTargets ?? {}, 'criterion-' + n)) n++;
+        const key = window.prompt(tr('Criterion name', 'Nome criterio'), 'criterion-' + n)?.trim();
+        if (key && key.length <= 80 && !Object.hasOwn(p.criteriaTargets ?? {}, key))
+          update(i, { criteriaTargets: { ...p.criteriaTargets, [key]: 7 } });
+      }}>{tr('Add criterion', 'Aggiungi criterio')}</Button>
       <Button variant="ghost" size="sm" onClick={() => onChange({ ...value, editorialProfiles: profiles.filter((_, n) => n !== i) })}>{tr('Remove', 'Rimuovi')}</Button>
     </div>)}
     <Button variant="secondary" disabled={!value.roles.length || profiles.length >= kinds.length} onClick={() => {
@@ -155,7 +173,7 @@ export function EditorialWorkspace({ project, revision, italian, running, reques
         <Button variant="secondary" size="sm" disabled={busy || run.value.phase === 'applied' || run.value.phase === 'cancelled'} onClick={() => {
           setForkRound(v.round); setForkCandidate(pretty(v.candidate));
         }}>{tr('Fork or edit candidate', 'Crea variante o modifica')}</Button>
-        {v.reviews.map((r, n) => <div key={n}><strong>{r.roleId}</strong><pre>{JSON.stringify(r.findings, null, 2)}</pre></div>)}
+        {v.reviews.map((r, n) => <div key={n}><strong>{r.roleId}</strong><pre>{JSON.stringify({ findings: r.findings, score: r.score, criteria: r.criteria }, null, 2)}</pre></div>)}
         {v.decision && <pre>{JSON.stringify(v.decision, null, 2)}</pre>}</details>)}
       {forkRound !== null && <div className="copilot-form">
         <label>{tr('Variant JSON', 'JSON variante')} · {forkRound}<Textarea value={forkCandidate} onChange={e => setForkCandidate(e.target.value)}/></label>

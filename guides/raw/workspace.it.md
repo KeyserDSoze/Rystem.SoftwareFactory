@@ -56,3 +56,16 @@ associati sono segnalati.
 ![Risultati qualità](../images/quality-it.png)
 
 La guida alla verifica remota nel repository spiega installazione e recupero.
+
+## Rami di progetto e voti
+
+Nel progetto con struttura pronta, espandi **Rami di progetto e merge** per
+creare un ramo da una revisione salvata. Aprilo per modificarlo. Nel progetto
+principale controlla i file in arrivo, risolvi i conflitti e applica il merge.
+Unisci prima i test e verifica che falliscano prima di unire il codice.
+
+![Anteprima merge](../images/merge-it.png)
+
+I profili editoriali possono richiedere punteggi dei revisori e soglie per
+criterio. Il direttore non può approvare una proposta che non supera le soglie.
+Le chiamate native agli strumenti si abilitano per le integrazioni AI compatibili.

@@ -56,3 +56,16 @@ flows. Unmapped flows are shown.
 ![Quality results](../images/quality-en.png)
 
 See the repository's remote verification guide for installation and recovery.
+
+## Project forks and review votes
+
+In a scaffolded project, expand **Project forks and merge** to create a branch
+from a saved revision. Open the fork to edit it. Preview incoming files on the
+parent, resolve conflicts and apply the merge. Merge tests and verify the
+failing result before merging implementation files.
+
+![Merge preview](../images/merge-en.png)
+
+Editorial profiles can also require reviewer scores and criterion thresholds.
+The director cannot approve a candidate that fails these thresholds. Native
+function calling can be enabled per AI integration when supported.

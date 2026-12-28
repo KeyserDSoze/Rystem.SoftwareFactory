@@ -4,12 +4,14 @@ using Factory.Domains;
 namespace Factory.Business;
 
 public sealed record EditorialFinding(string Severity, string Evidence, string Recommendation);
-public sealed record EditorialReview(string RoleId, EditorialFinding[] Findings);
+public sealed record EditorialReview(string RoleId, EditorialFinding[] Findings, double? Score = null,
+    Dictionary<string, double>? Criteria = null);
 public sealed record EditorialAction(int Finding, string Decision, string Reason, string Fix);
 public sealed record EditorialDecision(string Verdict, double Score, string Reason, EditorialAction[] Actions);
 public sealed record EditorialVersion(int Round, string Candidate, EditorialReview[] Reviews, EditorialDecision? Decision);
 public sealed record EditorialContribution(string RoleId, int Round, string Text);
-public sealed record EditorialLineup(RoleProfile Creator, RoleProfile[] Reviewers, RoleProfile Director, int MaxRounds, double MinimumScore);
+public sealed record EditorialLineup(RoleProfile Creator, RoleProfile[] Reviewers, RoleProfile Director, int MaxRounds, double MinimumScore,
+    Dictionary<string, double>? CriteriaTargets = null, double? MinimumReviewerAverage = null, int MinimumReviewerVotes = 0);
 public sealed record EditorialRun(Guid Id, Guid ProjectId, long BaseRevision, string Kind, string? FeatureId,
     EditorialLineup Lineup, string Phase, int Round, int ReviewerIndex, EditorialVersion[] Versions,
     int Calls, DateTimeOffset CreatedAt, RoleProfile[] BrainstormRoles, EditorialContribution[] Ideas,
@@ -32,7 +34,7 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
     private sealed record FeaturesPayload(Feature[] Features);
     private sealed record ArtifactsPayload(Artifact[] Artifacts);
     private sealed record ReviewPayload(string Review);
-    private sealed record FindingsPayload(EditorialFinding[] Findings);
+    private sealed record FindingsPayload(EditorialFinding[] Findings, double? Score = null, Dictionary<string, double>? Criteria = null);
 
     private static T Parse<T>(string text)
     {
@@ -77,7 +79,8 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
         {
             RoleProfile Role(string id) => settings.Roles.Single(r => r.Id == id);
             return new(Role(profile.CreatorRoleId), profile.ReviewerRoleIds.Select(Role).ToArray(),
-                Role(profile.DirectorRoleId), profile.MaxRounds, profile.MinimumScore);
+                Role(profile.DirectorRoleId), profile.MaxRounds, profile.MinimumScore, profile.CriteriaTargets,
+                profile.MinimumReviewerAverage, profile.MinimumReviewerVotes);
         }
         var task = kind switch { "design" or "scaffold" => "analysis", "tests" => "test-design", "code" => "implementation", _ => "review" };
         var creator = kind == "scaffold" ? new RoleProfile("scaffold-architect",
@@ -274,14 +277,22 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
             {
                 if (last is null) throw new DomainException("No candidate to review.");
                 var role = r.Lineup.Reviewers[r.ReviewerIndex];
+                var rubric = r.Lineup.CriteriaTargets ?? new Dictionary<string, double>();
+                var scoreShape = rubric.Count > 0 || r.Lineup.MinimumReviewerAverage.HasValue
+                    ? ",\"score\":0,\"criteria\":{\"criterion\":0}}" : "}";
+                var scoring = rubric.Count > 0 || r.Lineup.MinimumReviewerAverage.HasValue
+                    ? " Score from 0 to 10. Include exactly these criterion keys: " + Encode(rubric.Keys) + "." : "";
                 var response = await Call(role, "Independently review the candidate for " + r.Kind +
-                    ". Return only {\"findings\":[{\"severity\":\"critical|major|minor\",\"evidence\":\"specific evidence\",\"recommendation\":\"concrete fix\"}]}. An empty list means no findings.",
+                    ". Return only {\"findings\":[{\"severity\":\"critical|major|minor\",\"evidence\":\"specific evidence\",\"recommendation\":\"concrete fix\"}]" +
+                    scoreShape + ". An empty findings list means no findings." + scoring,
                     new { context, candidate = last.Candidate, featureId = r.FeatureId }, ct);
-                var findings = Parse<FindingsPayload>(response).Findings;
+                var assessment = Parse<FindingsPayload>(response);
+                EditorialVoting.Validate(assessment.Score, assessment.Criteria, r.Lineup);
+                var findings = assessment.Findings;
                 if (findings is null || findings.Length > 30 || findings.Any(f => f is null ||
                     f.Severity is not ("critical" or "major" or "minor") || string.IsNullOrWhiteSpace(f.Evidence) ||
                     string.IsNullOrWhiteSpace(f.Recommendation))) throw new DomainException("Invalid editorial findings.");
-                versions[^1] = last with { Reviews = [.. last.Reviews, new(role.Id, findings)] };
+                versions[^1] = last with { Reviews = [.. last.Reviews, new(role.Id, findings, assessment.Score, assessment.Criteria)] };
                 var index = r.ReviewerIndex + 1;
                 next = r with { Phase = index == r.Lineup.Reviewers.Length ? "decide" : "review",
                     ReviewerIndex = index, Versions = [.. versions], Calls = r.Calls + 1 };
@@ -296,7 +307,8 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
                 var decision = Parse<EditorialDecision>(response);
                 ValidateDecision(decision, last.Reviews);
                 versions[^1] = last with { Decision = decision };
-                var approved = decision.Verdict == "approve" && decision.Score >= r.Lineup.MinimumScore;
+                var approved = decision.Verdict == "approve" && decision.Score >= r.Lineup.MinimumScore &&
+                    EditorialVoting.Passes(last.Reviews, r.Lineup);
                 next = r with { Phase = approved ? "awaiting-approval" : r.Round >= r.Lineup.MaxRounds ? "exhausted" : "create",
                     Round = approved || r.Round >= r.Lineup.MaxRounds ? r.Round : r.Round + 1,
                     Versions = [.. versions], Calls = r.Calls + 1 };

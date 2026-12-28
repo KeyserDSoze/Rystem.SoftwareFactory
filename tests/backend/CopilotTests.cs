@@ -74,6 +74,51 @@ public sealed class CopilotTests
     }
 
     [Fact]
+    public async Task RouteProposalPreservesOtherTasksAndRequiresApproval()
+    {
+        var store = new MemoryDocumentStore();
+        var ai = new ScriptedAi("""{"tool":"propose_routes","args":{"routes":{"analysis":[{"integrationId":"model"}]}}}""");
+        var factory = new FactoryService(store, ai, new Replicas());
+        var settings = FactorySettings.Default() with {
+            Integrations = [new("model", "https://example.com", "model", "secret")] };
+        await factory.SaveSettings(settings, 0, default);
+        var queue = new VerificationQueue(store, factory);
+        var copilot = new Copilot(store, factory, queue, new Autopilot(store, factory, queue), ai);
+        await copilot.Turn(new("settings", null, null), null, "Route analysis", default);
+        var proposal = Assert.Single(await copilot.TeamProposals(default));
+        Assert.Empty((await factory.Settings(default)).Value.Routes["analysis"]);
+        Assert.NotNull(proposal.AfterRoutes);
+        Assert.Equal("model", Assert.Single(proposal.AfterRoutes["analysis"]).IntegrationId);
+        var applied = await copilot.DecideTeam(proposal.Id, false, false, default);
+        Assert.Equal(FactorySettings.Tasks.Length, applied.Value.Routes.Count);
+        Assert.Equal("model", Assert.Single(applied.Value.Routes["analysis"]).IntegrationId);
+        Assert.Empty((await copilot.DecideTeam(proposal.Id, true, false, default)).Value.Routes["analysis"]);
+    }
+
+    [Fact]
+    public async Task FeatureProposalPreservesOtherFeatures()
+    {
+        var store = new MemoryDocumentStore();
+        var ai = new ScriptedAi("""
+            {"tool":"propose_feature","args":{"feature":{"id":"stock","name":"Updated",
+            "description":"Track stock","children":[],"acceptanceCriteria":["Listed"],
+            "flows":[{"id":"list","description":"List","featureIds":["stock"],"steps":["Open"],"expected":"Listed"}]}}}
+            """);
+        var factory = new FactoryService(store, ai, new Replicas());
+        var project = await factory.Create("Inventory", "Track stock", null, ["dotnet"], default);
+        Feature Make(string id) => new(id, id, "Description", [], ["Works"], [new(id, "Flow", [id], ["Open"], "Works")]);
+        project = await factory.Change(project.Value.Id, project.Revision, p => p.SetDesign([Make("stock"), Make("orders")]), default);
+        var queue = new VerificationQueue(store, factory);
+        var copilot = new Copilot(store, factory, queue, new Autopilot(store, factory, queue), ai);
+        await copilot.Turn(new("project", project.Value.Id, null), null, "Update stock", default);
+        var proposal = Assert.Single(await copilot.Proposals(project.Value.Id, default));
+        Assert.Equal("stock", (await factory.Project(project.Value.Id, default)).Value.Features[0].Name);
+        var applied = await copilot.Decide(proposal.Id, false, false, default);
+        Assert.Equal("Updated", applied.Value.Features[0].Name);
+        Assert.Equal("orders", applied.Value.Features[1].Name);
+    }
+
+    [Fact]
     public async Task DisabledToolsCannotBeExecuted()
     {
         var store = new MemoryDocumentStore();

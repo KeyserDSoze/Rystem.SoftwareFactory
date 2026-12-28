@@ -52,6 +52,7 @@ builder.Services.AddScoped<EditorialEngine>();
 builder.Services.AddScoped<Copilot>();
 builder.Services.AddScoped<McpGateway>();
 builder.Services.AddScoped<ResearchWorkspace>();
+builder.Services.AddScoped<ProjectMerges>();
 var origins = (builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
     .Where(x => !string.IsNullOrWhiteSpace(x)).ToArray();
 foreach (var origin in origins)
@@ -129,6 +130,13 @@ api.MapPost("/suites", (NameRequest r, FactoryService s, CancellationToken ct) =
 api.MapGet("/projects", (FactoryService s, CancellationToken ct) => s.Projects(ct));
 api.MapPost("/projects", (CreateProject r, FactoryService s, CancellationToken ct) => s.Create(r.Name, r.Brief, r.SuiteId, r.Platforms, ct));
 api.MapGet("/projects/{id:guid}", (Guid id, FactoryService s, CancellationToken ct) => s.Project(id, ct));
+api.MapGet("/projects/{id:guid}/forks", (Guid id, ProjectMerges m, CancellationToken ct) => m.Forks(id, ct));
+api.MapPost("/projects/{id:guid}/fork", (Guid id, ProjectForkRequest r, ProjectMerges m, CancellationToken ct) =>
+    m.Fork(id, r.Revision, r.Name, ct));
+api.MapPost("/projects/{id:guid}/merge/preview", (Guid id, MergePreviewRequest r, ProjectMerges m, CancellationToken ct) =>
+    m.Preview(id, r.SourceId, r.SourceRevision, ct));
+api.MapPost("/projects/{id:guid}/merge", (Guid id, MergeApplyRequest r, ProjectMerges m, CancellationToken ct) =>
+    m.Apply(id, r.Revision, r.SourceId, r.SourceRevision, r.Resolutions, ct));
 api.MapGet("/projects/{id:guid}/versions", (Guid id, FactoryService s, CancellationToken ct) => s.Versions(id, ct));
 api.MapGet("/projects/{id:guid}/versions/{revision:long}", (Guid id, long revision, FactoryService s, CancellationToken ct) => s.Version(id, revision, ct));
 api.MapPost("/projects/{id:guid}/versions/{target:long}/restore", async (Guid id, long target, RevisionRequest r, FactoryService s, Autopilot p, CancellationToken ct) =>
@@ -206,6 +214,7 @@ api.MapPost("/mcp", async (System.Text.Json.JsonElement request, HttpContext con
     var (body, status) = await gateway.Handle(request, ct);
     return body is null ? Results.StatusCode(status) : Results.Json(body, statusCode: status);
 });
+api.MapGet("/copilot/pages/{page}", (string page) => CopilotPages.Get(page));
 api.MapGet("/copilot/tools", () => Copilot.Tools);
 api.MapGet("/copilot/preferences", (Copilot c, CancellationToken ct) => c.Preferences(ct));
 api.MapPut("/copilot/preferences", (CopilotPreferencesRequest r, Copilot c, CancellationToken ct) =>
@@ -308,6 +317,9 @@ public sealed record CopilotTurnRequest(CopilotContext Context, Guid? SessionId,
 public sealed record CopilotDecision(bool Undo = false, bool Reject = false);
 public sealed record ReplicaRequest(string Target);
 public sealed record ReplicaImport(string Target, long Revision);
+public sealed record ProjectForkRequest(long Revision, string Name);
+public sealed record MergePreviewRequest(Guid SourceId, long SourceRevision);
+public sealed record MergeApplyRequest(long Revision, Guid SourceId, long SourceRevision, MergeResolution[] Resolutions);
 public sealed record ResearchCreate(string Topic, string Finding, ResearchSource[] Sources, bool Synthesize = false);
 public sealed record ResearchDecision(long Revision, bool Approve, string Reason);
 public sealed record RepositoryImport(string Name, string Brief, Guid? SuiteId, string[]? Platforms, string Repository, string Branch);

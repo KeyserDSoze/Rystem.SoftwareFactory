@@ -9,7 +9,7 @@ type Session = { id: string; messages: Message[]; updatedAt: string };
 type Proposal = { id: string; description: string; status: string; beforeStage: string; afterStage: string;
   beforeFeatures: Feature[]; afterFeatures: Feature[]; changes: { path: string; before: string | null; after: string }[] };
 type TeamProposal = { id: string; status: string; beforeRoles: unknown[]; afterRoles: unknown[];
-  beforeSquads: unknown[]; afterSquads: unknown[] };
+  beforeSquads: unknown[]; afterSquads: unknown[]; beforeRoutes?: unknown; afterRoutes?: unknown };
 export type Tool = { id: string; scope: string; description: string; arguments: string; proposes: boolean };
 type Preferences = { disabled: string[] };
 
@@ -20,6 +20,7 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
   const [session, setSession] = useState<Session | null>(null);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [teams, setTeams] = useState<TeamProposal[]>([]);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -30,13 +31,15 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
     let active = true;
     setSession(null); setSessions([]); setProposals([]); setTeams([]); setError(''); setMessage('');
     if (connected) {
+      void request<{ suggestionsEn?: string[]; suggestionsIt?: string[] }>('/copilot/pages/' + page)
+        .then(p => { if (active) setSuggestions((italian ? p.suggestionsIt : p.suggestionsEn) ?? []); }).catch(() => {});
       const query = new URLSearchParams({ page, ...(projectId ? { projectId } : {}) });
       void request<Session[]>('/copilot/sessions?' + query).then(s => {
         if (active) { setSessions(s); setSession(s[0] ?? null); }
       }).catch(e => { if (active) setError(String(e.message ?? e)); });
     }
     return () => { active = false; };
-  }, [page, projectId, connected, reload]);
+  }, [page, projectId, connected, reload, italian]);
   useEffect(() => {
     let active = true;
     if (connected && projectId) void request<Proposal[]>('/projects/' + projectId + '/proposals')
@@ -85,7 +88,8 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
           {sessions.map(s => <option key={s.id} value={s.id}>{new Date(s.updatedAt).toLocaleString()}</option>)}
         </select>}</div>
       <div className="copilot-messages" aria-live="polite">
-        {!session && <p>{tr('Ask about this page, or request a design proposal.', 'Chiedi informazioni sulla pagina o una proposta di progettazione.')}</p>}
+        {!session && <><p>{tr('Ask about this page, or request a proposal.', 'Chiedi informazioni sulla pagina o una proposta.')}</p>
+          {suggestions.map(s => <Button key={s} variant="ghost" size="sm" onClick={() => setMessage(s)}>{s}</Button>)}</>}
         {session?.messages.map((m, index) => {
           const proposal = proposals.find(p => p.id === m.proposalId);
           const team = teams.find(p => p.id === m.proposalId);
@@ -101,7 +105,7 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
               </>}{proposal.status === 'applied' && <Button variant="secondary" size="sm" disabled={busy}
                 onClick={() => void decide(proposal.id, true, false)}>{tr('Undo', 'Annulla')}</Button>}
                 <small>{proposal.status}</small></div></div>}
-            {team && <div className="proposal"><strong>{tr('Update roles and squads', 'Aggiorna ruoli e squadre')}</strong>
+            {team && <div className="proposal"><strong>{tr('Update team settings', 'Aggiorna impostazioni del team')}</strong>
               <details><summary>{tr('Preview changes', 'Anteprima modifiche')}</summary><pre>{JSON.stringify(team, null, 2)}</pre></details>
               <div className="action-row">{team.status === 'pending' && <>
                 <Button size="sm" disabled={busy} onClick={() => void decideTeam(team.id, false, false)}>{tr('Apply', 'Applica')}</Button>

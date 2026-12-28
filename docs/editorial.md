@@ -32,3 +32,23 @@ Every project change saves the preceding revision. The workspace compares featur
 ## Limits
 
 These mechanisms adapt the GhostWriter editorial concepts to software development. They do not import the GhostWriter runtime, UI or literary domain. Reviewers assess the context supplied to them and cannot guarantee exhaustive source coverage. Real provider behavior and generated applications require verification in their configured environments.
+
+## Reviewer votes
+
+An editorial profile can specify criterion thresholds, a minimum reviewer
+average and a minimum number of reviewers meeting that average threshold.
+When enabled, every reviewer supplies the required scores from 0 to 10.
+Approval requires the director's decision and the configured voting thresholds.
+These settings are frozen in the run's lineup when it starts.
+
+## Project forks and merges
+
+After the scaffold is ready, create a project fork from a saved revision.
+Open the fork as a separate project and edit files through the normal workflow.
+The parent provides a three-way preview against the original revision.
+Independent line edits merge automatically. Overlapping changes, delete/edit
+cases and large divergent files require an explicit resolution. Applying
+checks both revisions and requires stopped autopilots. Design and platform
+changes are outside this file merge. Merge scaffold or tests first and verify
+the failing tests before merging implementation files. A merge invalidates
+affected verification and records an audit entry.

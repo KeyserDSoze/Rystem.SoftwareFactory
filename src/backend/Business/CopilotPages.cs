@@ -1,0 +1,30 @@
+using Factory.Domains;
+
+namespace Factory.Business;
+
+public sealed record CopilotPage(string Id, string[] PreferredTools, string[] SuggestionsEn, string[] SuggestionsIt);
+
+public static class CopilotPages
+{
+    private static readonly CopilotPage[] Pages =
+    [
+        new("projects", ["list_projects", "list_suites"], ["Summarize my projects", "Which projects need attention?"],
+            ["Riassumi i miei progetti", "Quali progetti richiedono attenzione?"]),
+        new("project", ["project_summary", "feature_plan", "project_flows", "search_project", "read_artifact", "propose_feature",
+            "propose_design", "propose_artifacts", "autopilot_status", "research_notes"],
+            ["Explain the feature dependencies", "Propose a change to this design"],
+            ["Spiega le dipendenze delle funzionalità", "Proponi una modifica al disegno"]),
+        new("suites", ["list_suites", "list_projects"], ["Summarize the software suites", "List related projects"],
+            ["Riassumi le suite software", "Elenca i progetti correlati"]),
+        new("quality", ["verification_results", "project_flows", "feature_plan"],
+            ["Explain the latest verification results", "Which flows lack test coverage?"],
+            ["Spiega gli ultimi risultati dei test", "Quali flussi non hanno copertura?"]),
+        new("settings", ["team_plan", "propose_routes", "propose_team"], ["Explain the AI routes", "Propose a routing change"],
+            ["Spiega i percorsi AI", "Proponi una modifica al routing"]),
+        new("teams", ["team_plan", "propose_team", "propose_routes"], ["Explain the current team lineup", "Propose a new squad"],
+            ["Spiega la squadra attuale", "Proponi una nuova squadra"])
+    ];
+
+    public static CopilotPage Get(string id) => Pages.FirstOrDefault(p => p.Id == id)
+        ?? throw new DomainException("Unknown Copilot page.");
+}

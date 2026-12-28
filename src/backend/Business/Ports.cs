@@ -21,6 +21,16 @@ public interface IAiRouter
     Task<string> Complete(FactorySettings settings, string task, string instruction, string input, CancellationToken ct);
 }
 
+public sealed record AiToolDefinition(string Name, string Description, System.Text.Json.JsonElement Parameters);
+public sealed record AiToolCall(string Id, string Name, string Arguments);
+public sealed record AiChatMessage(string Role, string? Content, string? ToolCallId = null, AiToolCall[]? ToolCalls = null);
+public sealed record AiToolReply(string? Content, AiToolCall[] ToolCalls);
+public interface IToolAiRouter
+{
+    Task<AiToolReply> CompleteWithTools(FactorySettings settings, string task, AiChatMessage[] messages,
+        AiToolDefinition[] tools, CancellationToken ct);
+}
+
 public interface ISettingsReplica
 {
     Task Export(string provider, string target, FactorySettings settings, CancellationToken ct);

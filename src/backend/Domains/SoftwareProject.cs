@@ -226,12 +226,13 @@ public sealed record SoftwareSuite(Guid Id, string Name)
 
 public sealed record AiIntegration(string Id, string BaseUrl, string Model, string SecretId,
     string Provider = "openai-compatible", string? ApiVersion = null, int? MaxInputTokens = null,
-    int? MaxOutputTokens = null, double? InputPricePerMillion = null, double? OutputPricePerMillion = null, int MaxRetries = 0);
+    int? MaxOutputTokens = null, double? InputPricePerMillion = null, double? OutputPricePerMillion = null, int MaxRetries = 0, bool NativeTools = false);
 public sealed record RouteTarget(string IntegrationId);
 public sealed record RoleProfile(string Id, string Instructions, string Task, RouteTarget[]? Targets = null);
 public sealed record SquadProfile(string Id, string Task, string[] RoleIds, int Rounds = 1);
 public sealed record EditorialProfile(string Kind, string CreatorRoleId, string[] ReviewerRoleIds,
-    string DirectorRoleId, int MaxRounds = 2, double MinimumScore = 7);
+    string DirectorRoleId, int MaxRounds = 2, double MinimumScore = 7,
+    Dictionary<string, double>? CriteriaTargets = null, double? MinimumReviewerAverage = null, int MinimumReviewerVotes = 0);
 public sealed record FactorySettings(
     string Language, AiIntegration[] Integrations,
     Dictionary<string, RouteTarget[]> Routes, RoleProfile[] Roles, SquadProfile[]? Squads = null,
@@ -287,6 +288,11 @@ public sealed record FactorySettings(
             p.ReviewerRoleIds is null || p.ReviewerRoleIds.Length is < 1 or > 6 ||
             p.ReviewerRoleIds.Distinct().Count() != p.ReviewerRoleIds.Length ||
             p.ReviewerRoleIds.Any(id => !Roles.Any(r => r.Id == id)) ||
+            (p.CriteriaTargets?.Count ?? 0) > 20 || (p.CriteriaTargets ?? new()).Any(c =>
+                string.IsNullOrWhiteSpace(c.Key) || c.Key.Length > 80 || !double.IsFinite(c.Value) || c.Value is < 0 or > 10) ||
+            p.MinimumReviewerAverage is double average && (!double.IsFinite(average) || average is < 0 or > 10) ||
+            p.MinimumReviewerVotes < 0 || p.MinimumReviewerVotes > p.ReviewerRoleIds.Length ||
+            (p.MinimumReviewerVotes > 0 && p.MinimumReviewerAverage is null) ||
             p.MaxRounds is < 1 or > 5 || !double.IsFinite(p.MinimumScore) || p.MinimumScore is < 0 or > 10) ||
             profiles.Select(p => p.Kind).Distinct().Count() != profiles.Length)
             throw new DomainException("Editorial profiles require valid roles, unique kinds, one to five rounds and a score from 0 to 10.");

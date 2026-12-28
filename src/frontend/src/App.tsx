@@ -10,6 +10,7 @@ import { AiUsagePanel } from './components/AiUsage';
 import { WorkerManager, JobEvidence } from './components/WorkerManager';
 import { RepositoryImport, RepositoryPublish } from './components/RepositoryPanel';
 import { ResearchPanel } from './components/ResearchPanel';
+import { MergeWorkspace } from './components/MergeWorkspace';
 import { actionsFor, type Stage } from './lib/stages';
 import { apiBase, normalizeApiBase, defaultSettings, download, request, tasks, type Autopilot, type PlanStep, type Feature, type Job, type Project, type Settings, type Stored, type Suite } from './lib/api';
 
@@ -357,6 +358,10 @@ export default function App() {
           <ResearchPanel key={project.id} projectId={project.id} italian={lang === 'it'}/>
           <EditorialWorkspace project={project} revision={selected.revision} italian={lang === 'it'} running={autopilot?.status === 'running'} requestedRun={editorialSelection}
             onApplied={() => refreshProject(project.id)}/>
+          <MergeWorkspace project={project} revision={selected.revision} italian={lang === 'it'}
+            blocked={autopilot?.status === 'running' || autopilot?.status === 'waiting'}
+            onOpen={p => { setProjects(old => old.some(x => x.value.id === p.value.id) ? old : [...old, p]); openProject(p); }}
+            onChanged={() => { void perform(load); refreshProject(project.id); }}/>
           <VersionHistory project={project} revision={selected.revision} italian={lang === 'it'}
             busyWithAutopilot={autopilot?.status === 'running' || autopilot?.status === 'waiting'} onRestored={() => refreshProject(project.id)}/>
           {project.features.length > 0 && <Card className="panel"><h2>{t.features}</h2><FeatureTree items={project.features}/>
@@ -430,6 +435,9 @@ export default function App() {
               {(['id', 'baseUrl', 'model', 'secretId'] as const).map(field => <label key={field}>{field}<Input value={i[field]} onChange={e => editSettings({ ...settings.value, integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, [field]: e.target.value } : x) })}/></label>)}
               <label>Provider<select className="ui-input" value={i.provider ?? 'openai-compatible'} onChange={e => editSettings({ ...settings.value, integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, provider: e.target.value } : x) })}>
                 <option value="openai-compatible">OpenAI compatible</option><option value="azure-openai">Azure OpenAI</option><option value="github-models">GitHub Models</option></select></label>
+              <label className="check-label"><input type="checkbox" checked={i.nativeTools ?? false} onChange={e => editSettings({ ...settings.value,
+                integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, nativeTools: e.target.checked } : x) })}/>
+                {lang === 'it' ? 'Tool calling nativo' : 'Native tool calling'}</label>
               <label>API version (Azure)<Input value={i.apiVersion ?? ''} onChange={e => editSettings({ ...settings.value, integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, apiVersion: e.target.value } : x) })}/></label>
               {(['maxRetries', 'maxInputTokens', 'maxOutputTokens', 'inputPricePerMillion', 'outputPricePerMillion'] as const).map(field => <label key={field}>{field}
                 <Input type="number" min={0} step="any" value={i[field] ?? ''} onChange={e => editSettings({ ...settings.value,

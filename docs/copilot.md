@@ -28,3 +28,20 @@ The UI and workflows are adapted for software generation. They do not import the
 ## Project tools
 
 For a selected project, Copilot can search files, list paths, inspect a feature, compare a saved revision, read decision memory and inspect editorial runs and context estimates. Conversations retain recent messages and a bounded summary of older messages.
+
+## Page contracts and native tools
+
+Each workspace page has a server-defined list of preferred tools and English
+and Italian suggestions. Suggestions fill the message field. The global tool
+catalog remains subject to page scope and the administrator's tool preferences.
+
+Enable **Native tools** on an integration only when its OpenAI-compatible or
+Azure OpenAI endpoint supports function calling. A single-role, single-round
+Copilot can then exchange structured tool calls and results with the provider.
+The loop is bounded to six rounds and 24 calls. Multi-role or multi-round squads
+use the JSON tool protocol. An integration without native tools remains usable
+for the ordinary workflow. Native tool proposals still wait for approval.
+
+Copilot can propose a change to one existing feature during design or propose
+AI task routes using existing integration IDs. Inspect the before and after
+settings before applying a route proposal.
