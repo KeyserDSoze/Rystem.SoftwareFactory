@@ -7,16 +7,19 @@ public sealed record EditorialFinding(string Severity, string Evidence, string R
 public sealed record EditorialReview(string RoleId, EditorialFinding[] Findings, double? Score = null,
     Dictionary<string, double>? Criteria = null);
 public sealed record EditorialAction(int Finding, string Decision, string Reason, string Fix);
-public sealed record EditorialDecision(string Verdict, double Score, string Reason, EditorialAction[] Actions);
+public sealed record DirectorResearch(string Query, string Reason);
+public sealed record ResearchExchange(DirectorResearch Request, Guid? NoteId, string Outcome, string? DecisionReason = null);
+public sealed record EditorialDecision(string Verdict, double Score, string Reason, EditorialAction[] Actions, DirectorResearch? Research = null);
 public sealed record EditorialVersion(int Round, string Candidate, EditorialReview[] Reviews, EditorialDecision? Decision);
 public sealed record EditorialContribution(string RoleId, int Round, string Text);
 public sealed record EditorialLineup(RoleProfile Creator, RoleProfile[] Reviewers, RoleProfile Director, int MaxRounds, double MinimumScore,
-    Dictionary<string, double>? CriteriaTargets = null, double? MinimumReviewerAverage = null, int MinimumReviewerVotes = 0);
+    Dictionary<string, double>? CriteriaTargets = null, double? MinimumReviewerAverage = null, int MinimumReviewerVotes = 0,
+    RoleProfile[]? Consultants = null, int MaxResearchRequests = 0);
 public sealed record EditorialRun(Guid Id, Guid ProjectId, long BaseRevision, string Kind, string? FeatureId,
     EditorialLineup Lineup, string Phase, int Round, int ReviewerIndex, EditorialVersion[] Versions,
     int Calls, DateTimeOffset CreatedAt, RoleProfile[] BrainstormRoles, EditorialContribution[] Ideas,
     long? AppliedRevision = null, string? Message = null, Guid? ParentRunId = null, int? ParentRound = null,
-    DateTimeOffset? PilotStartedAt = null);
+    DateTimeOffset? PilotStartedAt = null, EditorialContribution[]? Consultations = null, ResearchExchange[]? Research = null);
 public sealed record ProjectDecision(Guid Id, Guid ProjectId, string Topic, string Decision, string Reason,
     DateTimeOffset At, Guid? RunId = null);
 public sealed record ContextFile(string Path, string Content, bool Truncated);
@@ -27,7 +30,7 @@ public sealed record EditorialLease(Guid Owner, DateTimeOffset Until);
 public sealed record EditorialPlanStep(string Kind, string Creator, string[] Reviewers, string Director,
     int MaxRounds, double MinimumScore, int MaximumCalls);
 
-public sealed class EditorialEngine(IDocumentStore store, FactoryService factory, IAiRouter ai)
+public sealed class EditorialEngine(IDocumentStore store, FactoryService factory, IAiRouter ai, ResearchWorkspace? researchWorkspace = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly string[] Kinds = ["design", "scaffold", "tests", "code", "review"];
@@ -80,7 +83,8 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
             RoleProfile Role(string id) => settings.Roles.Single(r => r.Id == id);
             return new(Role(profile.CreatorRoleId), profile.ReviewerRoleIds.Select(Role).ToArray(),
                 Role(profile.DirectorRoleId), profile.MaxRounds, profile.MinimumScore, profile.CriteriaTargets,
-                profile.MinimumReviewerAverage, profile.MinimumReviewerVotes);
+                profile.MinimumReviewerAverage, profile.MinimumReviewerVotes,
+                (profile.ConsultantRoleIds ?? []).Select(Role).ToArray(), profile.MaxResearchRequests);
         }
         var task = kind switch { "design" or "scaffold" => "analysis", "tests" => "test-design", "code" => "implementation", _ => "review" };
         var creator = kind == "scaffold" ? new RoleProfile("scaffold-architect",
@@ -117,7 +121,7 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
         {
             var l = Lineup(settings, kind);
             return new EditorialPlanStep(kind, l.Creator.Id, l.Reviewers.Select(r => r.Id).ToArray(), l.Director.Id,
-                l.MaxRounds, l.MinimumScore, (2 + l.Reviewers.Length) * l.MaxRounds + (kind == "design" ? brainstormCalls : 0));
+                l.MaxRounds, l.MinimumScore, (2 + l.Reviewers.Length) * (l.MaxRounds + l.MaxResearchRequests) + (l.Consultants?.Length ?? 0) + (kind == "design" ? brainstormCalls : 0));
         }).ToArray();
     }
     public async Task<Stored<EditorialRun>> Start(Guid projectId, long revision, string kind, string? featureId, CancellationToken ct,
@@ -136,7 +140,7 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
             brainstorm = Enumerable.Range(0, rounds).SelectMany(_ => roles).ToArray();
         }
         var run = new EditorialRun(Guid.NewGuid(), projectId, revision, kind, featureId, lineup,
-            brainstorm.Length > 0 ? "brainstorm" : "create", 1, 0, [], 0, DateTimeOffset.UtcNow, brainstorm, [], PilotStartedAt: pilotStartedAt);
+            brainstorm.Length > 0 ? "brainstorm" : (lineup.Consultants?.Length ?? 0) > 0 ? "consult" : "create", 1, 0, [], 0, DateTimeOffset.UtcNow, brainstorm, [], PilotStartedAt: pilotStartedAt);
         return new(run, await store.Save("editorial-run", run.Id.ToString(), run, 0, ct));
     }
     private async Task<(EditorialLease Lease, long Revision)> Acquire(Guid id, CancellationToken ct)
@@ -165,6 +169,20 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
             "\nUse language " + settings.Language + " for prose. Keep JSON keys unchanged.", Encode(input), ct);
         if (response.Length > 250_000) throw new DomainException("Editorial response exceeded the size limit.");
         return response;
+    }
+
+    private async Task<ResearchNote[]> ResearchEvidence(EditorialRun run, CancellationToken ct)
+    {
+        var result = new List<ResearchNote>();
+        foreach (var exchange in run.Research ?? [])
+        {
+            if (exchange.NoteId is not Guid id) continue;
+            var note = (await store.Get<ResearchNote>("research", id.ToString(), ct))?.Value;
+            if (note?.ProjectId == run.ProjectId && note.Status == "approved")
+                result.Add(note with { Finding = Clip(note.Finding, 3000), Sources = note.Sources.Take(4)
+                    .Select(x => x with { Evidence = Clip(x.Evidence, 1000) }).ToArray() });
+        }
+        return [.. result];
     }
 
     private SoftwareProject Materialize(SoftwareProject p, EditorialRun run, string candidate)
@@ -236,12 +254,13 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
         {
             var item = await Get(id, ct); var r = item.Value;
             if (item.Revision != revision) throw new ConcurrencyException();
-            if (r.Phase is not ("brainstorm" or "create" or "review" or "decide")) throw new DomainException("This run cannot advance.");
+            if (r.Phase is not ("brainstorm" or "consult" or "create" or "review" or "decide")) throw new DomainException("This run cannot advance.");
             var project = await factory.Project(r.ProjectId, ct);
             if (project.Revision != r.BaseRevision) throw new ConcurrencyException();
             CheckStage(project.Value, r.Kind, r.FeatureId);
             var p = project.Value;
             var context = await Context(r.ProjectId, r.FeatureId ?? r.Kind, r.FeatureId, ct);
+            var researchEvidence = await ResearchEvidence(r, ct);
             var versions = r.Versions.ToList();
             var last = versions.LastOrDefault();
             EditorialRun next;
@@ -251,8 +270,19 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
                 var ideas = await Call(role, "Explore software requirements, alternatives, assumptions and edge cases. Return concise ideas.",
                     new { context, previousIdeas = r.Ideas }, ct);
                 var contributions = r.Ideas.Append(new(role.Id, r.Ideas.Count(x => x.RoleId == role.Id) + 1, ideas)).ToArray();
-                next = r with { Phase = contributions.Length == r.BrainstormRoles.Length ? "create" : "brainstorm",
+                next = r with { Phase = contributions.Length == r.BrainstormRoles.Length
+                        ? (r.Lineup.Consultants?.Length ?? 0) > 0 ? "consult" : "create" : "brainstorm",
                     Ideas = contributions, Calls = r.Calls + 1 };
+            }
+            else if (r.Phase == "consult")
+            {
+                var consultations = (r.Consultations ?? []).ToList();
+                var role = r.Lineup.Consultants![consultations.Count];
+                var advice = await Call(role, "Independently advise on the deliverable. Identify domain constraints, trade-offs and risks. Provide concise actionable guidance.",
+                    new { context, kind = r.Kind, featureId = r.FeatureId, ideas = r.Ideas }, ct);
+                consultations.Add(new(role.Id, 1, Clip(advice, 12000)));
+                next = r with { Consultations = [.. consultations], Calls = r.Calls + 1,
+                    Phase = consultations.Count == r.Lineup.Consultants!.Length ? "create" : "consult" };
             }
             else if (r.Phase == "create")
             {
@@ -266,7 +296,7 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
                 };
                 var response = await Call(r.Lineup.Creator, "Create the " + r.Kind + " deliverable. Return only JSON matching " + shape +
                     (r.FeatureId is null ? "" : " Work only on feature " + r.FeatureId + ". For design return exactly that feature. For tests include its flow IDs and relevant cross-feature flows. Preserve previous work when replacing a file."),
-                    new { context, featureId = r.FeatureId, ideas = r.Ideas, previous = last?.Candidate, decision = last?.Decision,
+                    new { context, featureId = r.FeatureId, ideas = r.Ideas, consultations = r.Consultations, research = researchEvidence, previous = last?.Candidate, decision = last?.Decision,
                         scaffold = r.Kind == "scaffold" ? Scaffold.Generate(p).Select(a => new { a.Path, content = Clip(a.Content, 300) }) : null }, ct);
                 var candidate = NormalizeCandidate(p, r, response);
                 _ = Materialize(p, r, candidate);
@@ -300,19 +330,67 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
             else
             {
                 if (last is null) throw new DomainException("No candidate to decide.");
+                var requests = r.Research ?? [];
+                var canResearch = requests.Length < r.Lineup.MaxResearchRequests &&
+                    !requests.Any(x => x.Request is not null && x.Outcome == "pending");
+                var researchInstruction = canResearch
+                    ? " You may request factual research by including research:{query,reason}. Use a short public query without project secrets and a reason. Set verdict to revise when requesting research. The user must approve external search."
+                    : " Do not request further research.";
                 var response = await Call(r.Lineup.Director, "Decide on the candidate and independent findings. Return only " +
                     "{\"verdict\":\"approve|revise\",\"score\":0,\"reason\":\"why\",\"actions\":[{\"finding\":0,\"decision\":\"accept|reject\",\"reason\":\"why\",\"fix\":\"specific fix or empty\"}]}. " +
-                    "Number findings from zero in review order and address every finding.",
-                    new { context, candidate = last.Candidate, reviews = last.Reviews, minimumScore = r.Lineup.MinimumScore }, ct);
+                    "Number findings from zero in review order and address every finding." + researchInstruction,
+                    new { context, candidate = last.Candidate, reviews = last.Reviews, consultations = r.Consultations,
+                        research = requests, researchEvidence, minimumScore = r.Lineup.MinimumScore }, ct);
                 var decision = Parse<EditorialDecision>(response);
                 ValidateDecision(decision, last.Reviews);
                 versions[^1] = last with { Decision = decision };
-                var approved = decision.Verdict == "approve" && decision.Score >= r.Lineup.MinimumScore &&
-                    EditorialVoting.Passes(last.Reviews, r.Lineup);
-                next = r with { Phase = approved ? "awaiting-approval" : r.Round >= r.Lineup.MaxRounds ? "exhausted" : "create",
-                    Round = approved || r.Round >= r.Lineup.MaxRounds ? r.Round : r.Round + 1,
-                    Versions = [.. versions], Calls = r.Calls + 1 };
+                if (decision.Research is { } research)
+                {
+                    if (!canResearch || string.IsNullOrWhiteSpace(research.Query) || research.Query.Length > 200 ||
+                        string.IsNullOrWhiteSpace(research.Reason) || research.Reason.Length > 2000 ||
+                        requests.Any(x => string.Equals(x.Request.Query.Trim(), research.Query.Trim(), StringComparison.OrdinalIgnoreCase)))
+                        throw new DomainException("Invalid or repeated research request.");
+                    next = r with { Phase = "awaiting-research", Research = [.. requests, new(research, null, "pending")],
+                        Versions = [.. versions], Calls = r.Calls + 1 };
+                }
+                else
+                {
+                    var approved = decision.Verdict == "approve" && decision.Score >= r.Lineup.MinimumScore &&
+                        EditorialVoting.Passes(last.Reviews, r.Lineup);
+                    next = r with { Phase = approved ? "awaiting-approval" : r.Round >= r.Lineup.MaxRounds ? "exhausted" : "create",
+                        Round = approved || r.Round >= r.Lineup.MaxRounds ? r.Round : r.Round + 1,
+                        Versions = [.. versions], Calls = r.Calls + 1 };
+                }
             }
+            return new(next, await store.Save("editorial-run", id.ToString(), next, revision, ct));
+        }
+        finally { await Release(id, lease); }
+    }
+
+    public async Task<Stored<EditorialRun>> ResolveResearch(Guid id, long revision, bool approve,
+        string? finding, ResearchSource[]? sources, string reason, CancellationToken ct)
+    {
+        var lease = await Acquire(id, ct);
+        try
+        {
+            var item = await Get(id, ct); var r = item.Value;
+            if (item.Revision != revision) throw new ConcurrencyException();
+            if (r.Phase != "awaiting-research" || r.Research is not { Length: > 0 } exchanges ||
+                exchanges[^1].Outcome != "pending") throw new DomainException("No research request is pending.");
+            if ((await factory.Project(r.ProjectId, ct)).Revision != r.BaseRevision) throw new ConcurrencyException();
+            if (string.IsNullOrWhiteSpace(reason) || reason.Length > 2000) throw new DomainException("A decision reason is required.");
+            Guid? noteId = null;
+            if (approve)
+            {
+                if (researchWorkspace is null) throw new DomainException("Research workspace is unavailable.");
+                var note = await researchWorkspace.Create(r.ProjectId, exchanges[^1].Request.Query,
+                    finding ?? "", sources ?? [], ct);
+                await researchWorkspace.Decide(note.Value.Id, note.Revision, true, reason, ct);
+                noteId = note.Value.Id;
+            }
+            var history = exchanges.ToArray();
+            history[^1] = history[^1] with { NoteId = noteId, Outcome = approve ? "approved" : "declined", DecisionReason = reason.Trim() };
+            var next = r with { Phase = "decide", Research = history };
             return new(next, await store.Save("editorial-run", id.ToString(), next, revision, ct));
         }
         finally { await Release(id, lease); }
@@ -361,7 +439,7 @@ public sealed class EditorialEngine(IDocumentStore store, FactoryService factory
         _ = Materialize(project.Value, r, text);
         var fork = r with { Id = Guid.NewGuid(), Phase = "review", Round = 1, ReviewerIndex = 0,
             Versions = [new(1, text, [], null)], Calls = 0, CreatedAt = DateTimeOffset.UtcNow,
-            AppliedRevision = null, Message = null, ParentRunId = r.Id, ParentRound = round, PilotStartedAt = null };
+            AppliedRevision = null, Message = null, Consultations = null, Research = null, ParentRunId = r.Id, ParentRound = round, PilotStartedAt = null };
         return new(fork, await store.Save("editorial-run", fork.Id.ToString(), fork, 0, ct));
     }
 

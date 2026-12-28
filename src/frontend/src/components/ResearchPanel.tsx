@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { request, type Stored } from '../lib/api';
 import { Button } from './ui/button';
+import { SourceDiscovery } from './SourceDiscovery';
 import { Card } from './ui/card';
 import { Input, Textarea } from './ui/input';
 
@@ -25,6 +26,7 @@ export function ResearchPanel({ projectId, italian }: { projectId: string; itali
   }
   return <Card className="panel"><details><summary>{italian ? 'Ricerca e fonti' : 'Research and sources'} · {notes.length}</summary>
     {error && <p role="alert">{error}</p>}
+    <SourceDiscovery projectId={projectId} italian={italian} onSelect={s => { setUrl(s.url); setEvidence(s.evidence); }}/>
     <form onSubmit={e => { e.preventDefault(); void perform(async () => {
       await request('/projects/' + projectId + '/research', 'POST', { topic, finding, sources: [{ url, evidence }],
         synthesize: !finding.trim() });

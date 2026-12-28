@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { request, type Decision, type EditorialKind, type EditorialProfile, type EditorialRun, type Feature, type Project, type Settings, type Stored } from '../lib/api';
 import { Button } from './ui/button';
+import { SourceDiscovery, type Source } from './SourceDiscovery';
 import { Input, Textarea } from './ui/input';
 
 const kinds: EditorialKind[] = ['design', 'scaffold', 'tests', 'code', 'review'];
@@ -33,6 +34,11 @@ export function EditorialSettings({ value, onChange, italian }: {
           {value.roles.map(r => <option key={r.id} value={r.id}>{r.id} · {r.task}</option>)}</select></label>)}
       <label>{tr('Reviewer IDs, comma separated', 'ID revisori separati da virgola')}
         <Input defaultValue={p.reviewerRoleIds.join(', ')} onChange={e => update(i, { reviewerRoleIds: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })}/></label>
+      <label>{tr('Consultant role IDs, comma separated', 'ID consulenti separati da virgola')}
+        <Input defaultValue={(p.consultantRoleIds ?? []).join(', ')} onChange={e => update(i, {
+          consultantRoleIds: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })}/></label>
+      <label>{tr('Maximum research requests', 'Richieste di ricerca massime')}<Input type="number" min={0} max={3}
+        value={p.maxResearchRequests ?? 0} onChange={e => update(i, { maxResearchRequests: +e.target.value })}/></label>
       <label>{tr('Maximum rounds', 'Cicli massimi')}<Input type="number" min={1} max={5} value={p.maxRounds} onChange={e => update(i, { maxRounds: +e.target.value })}/></label>
       <label>{tr('Minimum score', 'Punteggio minimo')}<Input type="number" min={0} max={10} step={0.5} value={p.minimumScore} onChange={e => update(i, { minimumScore: +e.target.value })}/></label>
       <label>{tr('Reviewer average threshold', 'Soglia media revisori')}<Input type="number" min={0} max={10} step={0.5}
@@ -89,6 +95,9 @@ export function EditorialWorkspace({ project, revision, italian, running, reques
   const [decision, setDecision] = useState('open');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [researchSource, setResearchSource] = useState<Source | null>(null);
+  const [researchFinding, setResearchFinding] = useState('');
+  const [researchReason, setResearchReason] = useState('');
   const [forkRound, setForkRound] = useState<number | null>(null);
   const [forkCandidate, setForkCandidate] = useState('');
   const base = '/projects/' + project.id;
@@ -105,6 +114,7 @@ export function EditorialWorkspace({ project, revision, italian, running, reques
     return () => window.clearInterval(timer);
   }, [running, reload]);
   const run = runs.find(r => r.value.id === selected) ?? runs[0];
+  useEffect(() => { setResearchSource(null); setResearchFinding(''); setResearchReason(''); }, [run?.value.id]);
   const perform = async (action: () => Promise<void>) => {
     setBusy(true); setError('');
     try { await action(); } catch (e) { setError(e instanceof Error ? e.message : 'Request failed'); }
@@ -125,7 +135,7 @@ export function EditorialWorkspace({ project, revision, italian, running, reques
     if (!run) return;
     void perform(async () => {
       let r = run;
-      while (['brainstorm', 'create', 'review', 'decide'].includes(r.value.phase)) {
+      while (['brainstorm', 'consult', 'create', 'review', 'decide'].includes(r.value.phase)) {
         r = await request<Stored<EditorialRun>>('/editorial/' + r.value.id + '/step', 'POST', { revision: r.revision });
         setRuns(old => old.map(x => x.value.id === r.value.id ? r : x));
       }
@@ -139,6 +149,16 @@ export function EditorialWorkspace({ project, revision, italian, running, reques
       const r = await request<Stored<EditorialRun>>('/editorial/' + run.value.id + '/fork', 'POST',
         { revision: run.revision, round: forkRound, candidate: forkCandidate });
       await reload(); setSelected(r.value.id); setForkRound(null);
+    });
+  };
+  const resolveResearch = (approve: boolean) => {
+    if (!run) return;
+    void perform(async () => {
+      await request('/editorial/' + run.value.id + '/research/resolve', 'POST', {
+        revision: run.revision, approve, finding: approve ? researchFinding : null,
+        sources: approve && researchSource ? [researchSource] : [], reason: researchReason
+      });
+      setResearchSource(null); setResearchFinding(''); setResearchReason(''); await reload();
     });
   };
   const pretty = (s: string) => { try { return JSON.stringify(JSON.parse(s), null, 2); } catch { return s; } };
@@ -160,12 +180,35 @@ export function EditorialWorkspace({ project, revision, italian, running, reques
       <strong>{run.value.kind} · {run.value.phase} · {tr('round', 'ciclo')} {run.value.round}</strong>
       <p>{run.value.lineup.creator.id} → {run.value.lineup.reviewers.map(r => r.id).join(', ')} → {run.value.lineup.director.id} · {run.value.calls} AI</p>
       <div className="action-row">
-        {['brainstorm', 'create', 'review', 'decide'].includes(run.value.phase) && <>
+        {['brainstorm', 'consult', 'create', 'review', 'decide'].includes(run.value.phase) && <>
           <Button disabled={busy} onClick={() => act('step')}>{tr('Next step', 'Prossimo passo')}</Button>
           <Button variant="secondary" disabled={busy} onClick={advance}>{tr('Run to decision', 'Esegui fino alla decisione')}</Button></>}
         {run.value.phase === 'awaiting-approval' && <Button disabled={busy} onClick={() => act('apply')}>{tr('Apply candidate', 'Applica proposta')}</Button>}
         {!['applied', 'cancelled'].includes(run.value.phase) && <Button variant="ghost" disabled={busy} onClick={() => act('cancel')}>{tr('Cancel run', 'Annulla esecuzione')}</Button>}
       </div>
+      {run.value.phase === 'awaiting-research' && run.value.research?.at(-1) && <div className="job">
+        <h3>{tr('Director research request', 'Richiesta di ricerca del direttore')}</h3>
+        <p>{run.value.research.at(-1)!.request.reason}</p>
+        <SourceDiscovery key={run.value.id + ':' + run.value.research.length} projectId={project.id} italian={italian}
+          initialQuery={run.value.research.at(-1)!.request.query} onSelect={setResearchSource}/>
+        <label>{tr('Source URL', 'URL fonte')}<Input value={researchSource?.url ?? ''} onChange={e =>
+          setResearchSource({ url: e.target.value, evidence: researchSource?.evidence ?? '' })}/></label>
+        <label>{tr('Source evidence', 'Evidenza della fonte')}<Textarea value={researchSource?.evidence ?? ''} onChange={e =>
+          setResearchSource({ url: researchSource?.url ?? '', evidence: e.target.value })}/></label>
+        <label>{tr('Finding to approve', 'Conclusione da approvare')}<Textarea maxLength={12000} value={researchFinding}
+          onChange={e => setResearchFinding(e.target.value)}/></label>
+        <label>{tr('Decision reason', 'Motivo della decisione')}<Input maxLength={2000} value={researchReason}
+          onChange={e => setResearchReason(e.target.value)}/></label>
+        <Button disabled={busy || !researchSource?.url.startsWith('https://') || !researchSource.evidence.trim() ||
+          !researchFinding.trim() || !researchReason.trim()} onClick={() => resolveResearch(true)}>
+          {tr('Approve evidence and continue', 'Approva evidenza e continua')}</Button>
+        <Button variant="secondary" disabled={busy || !researchReason.trim()} onClick={() => resolveResearch(false)}>
+          {tr('Decline request', 'Rifiuta richiesta')}</Button>
+      </div>}
+      {run.value.consultations?.map((x, i) => <details key={'consult-' + i}>
+        <summary>{x.roleId} · {tr('consultation', 'consultazione')}</summary><pre>{x.text}</pre></details>)}
+      {run.value.research?.filter(x => x.outcome !== 'pending').map((x, i) => <p key={'research-' + i}>
+        {x.request.query} · {x.outcome}</p>)}
       {run.value.ideas.map((x, i) => <details key={i}><summary>{x.roleId} · {tr('ideas', 'idee')}</summary><pre>{x.text}</pre></details>)}
       {run.value.versions.map((v, i) => <details key={v.round}><summary>{tr('Version', 'Versione')} {v.round} · {v.decision?.verdict ?? '…'} {v.decision?.score ?? ''}</summary>
         <pre>{comparison(i > 0 ? pretty(run.value.versions[i - 1].candidate) : '', pretty(v.candidate))}</pre>

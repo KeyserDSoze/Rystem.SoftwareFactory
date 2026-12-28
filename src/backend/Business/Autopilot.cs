@@ -84,13 +84,15 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
         var run = runs.FirstOrDefault(x => x.Value.BaseRevision == project.Revision && x.Value.Kind == kind &&
             x.Value.FeatureId == featureId && x.Value.PilotStartedAt == session.StartedAt && x.Value.Phase is not ("cancelled" or "applied"));
         run ??= await editorial.Start(session.ProjectId, project.Revision, kind, featureId, ct, session.StartedAt);
+        if (run.Value.Phase == "awaiting-research")
+            return session with { Status = "waiting", Message = "Resolve the research request in editorial run " + run.Value.Id + ", then resume." };
         if (run.Value.Phase == "awaiting-approval")
         {
             if (!session.AutoApplyEditorial)
                 return session with { Status = "waiting", Message = "Review and apply editorial run " + run.Value.Id + ", then resume." };
             await editorial.Apply(run.Value.Id, run.Revision, ct);
         }
-        else if (run.Value.Phase is "brainstorm" or "create" or "review" or "decide")
+        else if (run.Value.Phase is "brainstorm" or "consult" or "create" or "review" or "decide")
         {
             var completed = (await store.List<AiCheckpoint>("ai-checkpoint", ct))
                 .Count(x => x.Value.ProjectId == session.ProjectId && x.Value.CompletedAt >= session.StartedAt);

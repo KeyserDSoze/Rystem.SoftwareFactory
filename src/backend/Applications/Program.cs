@@ -52,6 +52,9 @@ builder.Services.AddScoped<EditorialEngine>();
 builder.Services.AddScoped<Copilot>();
 builder.Services.AddScoped<McpGateway>();
 builder.Services.AddScoped<ResearchWorkspace>();
+builder.Services.AddScoped<IResearchSearch, BraveResearchSearch>();
+builder.Services.AddHttpClient("research-search", c => c.Timeout = TimeSpan.FromSeconds(20)).RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<ProjectMerges>();
 var origins = (builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
     .Where(x => !string.IsNullOrWhiteSpace(x)).ToArray();
@@ -192,6 +195,15 @@ api.MapPost("/editorial/{id:guid}/cancel", async (Guid id, RevisionRequest r, Ed
 });
 api.MapPost("/editorial/{id:guid}/fork", (Guid id, EditorialFork r, EditorialEngine e, CancellationToken ct) =>
     e.Fork(id, r.Revision, r.Round, r.Candidate, ct));
+api.MapPost("/editorial/{id:guid}/research/resolve", async (Guid id, ResolveResearchRequest r, EditorialEngine e, Autopilot p, CancellationToken ct) =>
+{
+    var run = await e.Get(id, ct);
+    if ((await p.Get(run.Value.ProjectId, ct))?.Value.Status == "running")
+        throw new DomainException("Pause autopilot before resolving research.");
+    return await e.ResolveResearch(id, r.Revision, r.Approve, r.Finding, r.Sources, r.Reason, ct);
+});
+api.MapPost("/projects/{id:guid}/research/search", (Guid id, ResearchSearchRequest r, ResearchWorkspace w, CancellationToken ct) =>
+    w.Discover(id, r.Query, ct));
 api.MapGet("/projects/{id:guid}/research", (Guid id, ResearchWorkspace r, CancellationToken ct) => r.List(id, ct));
 api.MapPost("/projects/{id:guid}/research", (Guid id, ResearchCreate r, ResearchWorkspace w, CancellationToken ct) =>
     r.Synthesize ? w.Synthesize(id, r.Topic, r.Sources, ct) : w.Create(id, r.Topic, r.Finding, r.Sources, ct));
@@ -335,3 +347,6 @@ public sealed record AutopilotStart(int MaxRepairs, int MaxAiCalls = 100, bool A
 public sealed record EditorialStart(long Revision, string Kind, string? FeatureId);
 public sealed record EditorialFork(long Revision, int Round, string? Candidate);
 public sealed record DecisionRequest(string Topic, string Decision, string Reason);
+
+public sealed record ResearchSearchRequest(string Query);
+public sealed record ResolveResearchRequest(long Revision, bool Approve, string? Finding, ResearchSource[]? Sources, string Reason);

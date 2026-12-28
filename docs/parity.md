@@ -8,9 +8,10 @@ and remaining differences.
 | --- | --- | --- |
 | Brainstorming | Configurable roles, model routes, editorial candidates and feature hierarchy | Interactive alternatives remain limited |
 | Autopilot | Persistent stages, approval gates, call and repair limits, dependency-ordered editorial tests and code | Whole-project verification follows each phase |
-| Squads | Role and stage profiles, reviewers, directors, rounds, score thresholds and reviewer voting | No full equivalent of GhostWriter preset inheritance |
-| Editorial | Findings, director triage, revisions, approval, criterion thresholds and forked candidates | Research uses supplied sources; automatic source discovery and specialist consultations remain open |
+| Squads | Role and stage profiles, independent specialist consultations, reviewers, directors, rounds, score thresholds and reviewer voting | No full equivalent of GhostWriter preset inheritance |
+| Editorial | Findings, director triage, revisions, approval, criterion thresholds, specialist consultations and forked candidates | Director research pauses for human approval; no autonomous source verification |
 | Copilot | Contextual page contracts, suggestions, scoped tools, proposals, explicit application, undo and conversation history; opt-in native function calling | Voice and full equivalence of domain-specific handlers remain open |
+| Research | Director requests, explicit public search via optional Brave integration, source approval and project-scoped evidence | No page extraction, provider-independent search or automatic fact verification |
 | Context | Ranked project files, search, decision memory and approximate token budgets | No embedding index, cross-repository retrieval or provider-specific tokenizer |
 | Versions | Snapshots, comparisons, restoration, file forks, three-way merge previews and explicit conflict resolution; GitHub import and publication | Design and platform merges require manual reconciliation. Binary and sensitive files are excluded from import |
 | AI routing | Ordered fallbacks, model limits, retries, usage, estimated pricing and native tool opt-in | No automatic capability probing, streaming or provider-specific context tier learning |

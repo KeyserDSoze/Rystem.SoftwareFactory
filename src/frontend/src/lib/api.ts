@@ -19,11 +19,13 @@ export type Settings = {
   editorialProfiles?: EditorialProfile[] | null;
 };
 export type EditorialKind = 'design' | 'scaffold' | 'tests' | 'code' | 'review';
-export type EditorialProfile = { kind: EditorialKind; creatorRoleId: string; reviewerRoleIds: string[]; directorRoleId: string; maxRounds: number; minimumScore: number; criteriaTargets?: Record<string, number>; minimumReviewerAverage?: number | null; minimumReviewerVotes?: number };
+export type EditorialProfile = { kind: EditorialKind; creatorRoleId: string; reviewerRoleIds: string[]; directorRoleId: string; maxRounds: number; minimumScore: number; criteriaTargets?: Record<string, number>; minimumReviewerAverage?: number | null; minimumReviewerVotes?: number; consultantRoleIds?: string[]; maxResearchRequests?: number };
 export type EditorialRun = { id: string; projectId: string; baseRevision: number; kind: EditorialKind; featureId: string | null;
   phase: string; round: number; calls: number; createdAt: string; message: string | null;
   lineup: { creator: { id: string }; reviewers: { id: string }[]; director: { id: string }; maxRounds: number; minimumScore: number; criteriaTargets?: Record<string, number>; minimumReviewerAverage?: number | null; minimumReviewerVotes?: number };
   ideas: { roleId: string; round: number; text: string }[];
+  consultations?: { roleId: string; round: number; text: string }[] | null;
+  research?: { request: { query: string; reason: string }; noteId: string | null; outcome: string }[] | null;
   versions: { round: number; candidate: string; reviews: { roleId: string; score?: number | null; criteria?: Record<string, number> | null; findings: { severity: string; evidence: string; recommendation: string }[] }[];
     decision: { verdict: string; score: number; reason: string; actions: { finding: number; decision: string; reason: string; fix: string }[] } | null }[] };
 export type Decision = { id: string; topic: string; decision: string; reason: string; at: string; runId: string | null };

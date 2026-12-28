@@ -69,3 +69,16 @@ failing result before merging implementation files.
 Editorial profiles can also require reviewer scores and criterion thresholds.
 The director cannot approve a candidate that fails these thresholds. Native
 function calling can be enabled per AI integration when supported.
+
+## Specialist consultations and research
+
+In AI teams, add consultant role IDs to an editorial profile and set the
+maximum research requests. The editorial run shows each consultant's advice.
+When the director requests evidence, review the public query before sending
+it. Select a source, enter your finding and approve it with a reason, or
+decline the request. Resume Autopilot after resolving the request.
+
+![Director research request](../images/research-en.png)
+
+Public search requires an optional server-side Brave Search key. Sources
+can also be entered manually. Search snippets require human verification.

@@ -6,8 +6,22 @@ public sealed record ResearchSource(string Url, string Evidence);
 public sealed record ResearchNote(Guid Id, Guid ProjectId, string Topic, string Finding, ResearchSource[] Sources,
     string Status, string? Decision, DateTimeOffset CreatedAt);
 
-public sealed class ResearchWorkspace(IDocumentStore store, FactoryService factory, IAiRouter ai)
+public interface IResearchSearch
 {
+    Task<ResearchSource[]> Search(string query, CancellationToken ct);
+}
+
+public sealed class ResearchWorkspace(IDocumentStore store, FactoryService factory, IAiRouter ai, IResearchSearch? search = null)
+{
+    public async Task<ResearchSource[]> Discover(Guid projectId, string query, CancellationToken ct)
+    {
+        await factory.Project(projectId, ct);
+        if (string.IsNullOrWhiteSpace(query) || query.Length > 200 || query.Any(char.IsControl))
+            throw new DomainException("Enter a public search query of at most 200 characters.");
+        if (search is null) throw new DomainException("External search is not configured.");
+        return await search.Search(query.Trim(), ct);
+    }
+
     public async Task<Stored<ResearchNote>[]> List(Guid projectId, CancellationToken ct)
     {
         await factory.Project(projectId, ct);

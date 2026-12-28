@@ -232,7 +232,8 @@ public sealed record RoleProfile(string Id, string Instructions, string Task, Ro
 public sealed record SquadProfile(string Id, string Task, string[] RoleIds, int Rounds = 1);
 public sealed record EditorialProfile(string Kind, string CreatorRoleId, string[] ReviewerRoleIds,
     string DirectorRoleId, int MaxRounds = 2, double MinimumScore = 7,
-    Dictionary<string, double>? CriteriaTargets = null, double? MinimumReviewerAverage = null, int MinimumReviewerVotes = 0);
+    Dictionary<string, double>? CriteriaTargets = null, double? MinimumReviewerAverage = null, int MinimumReviewerVotes = 0,
+    string[]? ConsultantRoleIds = null, int MaxResearchRequests = 0);
 public sealed record FactorySettings(
     string Language, AiIntegration[] Integrations,
     Dictionary<string, RouteTarget[]> Routes, RoleProfile[] Roles, SquadProfile[]? Squads = null,
@@ -293,6 +294,10 @@ public sealed record FactorySettings(
             p.MinimumReviewerAverage is double average && (!double.IsFinite(average) || average is < 0 or > 10) ||
             p.MinimumReviewerVotes < 0 || p.MinimumReviewerVotes > p.ReviewerRoleIds.Length ||
             (p.MinimumReviewerVotes > 0 && p.MinimumReviewerAverage is null) ||
+            (p.ConsultantRoleIds?.Length ?? 0) > 6 ||
+            (p.ConsultantRoleIds ?? []).Distinct().Count() != (p.ConsultantRoleIds?.Length ?? 0) ||
+            (p.ConsultantRoleIds ?? []).Any(id => !Roles.Any(r => r.Id == id)) ||
+            p.MaxResearchRequests is < 0 or > 3 ||
             p.MaxRounds is < 1 or > 5 || !double.IsFinite(p.MinimumScore) || p.MinimumScore is < 0 or > 10) ||
             profiles.Select(p => p.Kind).Distinct().Count() != profiles.Length)
             throw new DomainException("Editorial profiles require valid roles, unique kinds, one to five rounds and a score from 0 to 10.");

@@ -52,3 +52,28 @@ checks both revisions and requires stopped autopilots. Design and platform
 changes are outside this file merge. Merge scaffold or tests first and verify
 the failing tests before merging implementation files. A merge invalidates
 affected verification and records an audit entry.
+
+## Specialist consultations
+
+Each editorial profile can list up to six consultant role IDs. After
+brainstorming and before creation, each consultant independently receives the
+project context and ideas. The run checkpoints each response and passes the
+guidance to the creator and director. Consultants use their configured AI
+routes. Their contributions remain visible in the run.
+
+## Research requests and public discovery
+
+Set the profile's maximum research requests to 1–3 to allow the director to
+request factual evidence. The run pauses for a human decision. Review and edit
+the public query before sending it to the external search provider. Select a
+source or enter one manually, write a finding and approve it with a reason.
+Declining also requires a reason. The director then receives the decision and
+approved evidence on the next step. Resume Autopilot after resolving the request.
+
+Public discovery uses Brave Search when `Research:BraveToken` is configured
+on the API server. For Compose or Kubernetes, set `FACTORY_BRAVE_SEARCH_KEY`
+in the local environment file and regenerate the Kubernetes secret if used.
+The key is never sent to the browser. Search can incur provider charges and
+sends the query to Brave. Results are snippets, not verified facts. Inspect
+the source before approving it. The API does not fetch result URLs.
+Manual source entry works without a search key.

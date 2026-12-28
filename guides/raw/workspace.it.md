@@ -69,3 +69,16 @@ Unisci prima i test e verifica che falliscano prima di unire il codice.
 I profili editoriali possono richiedere punteggi dei revisori e soglie per
 criterio. Il direttore non può approvare una proposta che non supera le soglie.
 Le chiamate native agli strumenti si abilitano per le integrazioni AI compatibili.
+
+## Consulenti e ricerca
+
+In Squadre AI aggiungi gli ID dei consulenti al profilo editoriale e imposta
+il numero massimo di richieste di ricerca. La redazione mostra i pareri.
+Quando il direttore chiede evidenze, controlla la query pubblica prima di
+inviarla. Seleziona una fonte, scrivi la conclusione e approvala con un
+motivo, oppure rifiuta la richiesta. Poi riprendi l'autopilot.
+
+![Richiesta di ricerca del direttore](../images/research-it.png)
+
+La ricerca pubblica richiede una chiave Brave Search opzionale sul server.
+Puoi inserire fonti manualmente. Verifica gli estratti prima di approvarli.
