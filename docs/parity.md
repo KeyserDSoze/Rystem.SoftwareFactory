@@ -1,45 +1,37 @@
 # GhostWriter comparison
 
-Software Factory adapts the book workflow to software development. GhostWriter
-remains an independent TypeScript application. This inventory tracks behaviors
-and remaining differences.
+This inventory maps reference behavior to software development workflows.
+GhostWriter's book-specific screens and terminology are intentionally adapted.
+The comparison uses [GhostWriter revision b05d135](https://github.com/KeyserDSoze/GhostWriterFramework/tree/b05d1356913ac2e94ec1248f3cc9df881c716ef9).
+Evidence links identify automated tests of Factory behavior. They do not prove
+full equivalence with every reference handler or real provider.
 
-| Capability | Factory implementation | Remaining differences |
-| --- | --- | --- |
-| Brainstorming | Configurable roles, model routes, work candidates and feature hierarchy | Users can select ideas before creation and fork candidates |
-| Autopilot | Persistent stages, approval gates, call and repair limits, dependency-ordered tests and code | Whole-project verification follows each phase |
-| Software roles | Catalog of software contributors, configurable AI targets and project manager assignments | Catalog roles require explicit assignment |
-| Squads | Role and stage profiles, independent specialist consultations, reviewers, project managers, rounds, score thresholds and reviewer voting | Inherited presets, project overrides, independent acceptance and per-preset budgets |
-| Project team decisions | Findings, project manager decisions, revisions, approval, criterion thresholds, specialist consultations and forked candidates | Project manager research pauses for human approval; no autonomous source verification |
-| Copilot | Contextual page contracts, suggestions, scoped tools, proposals, explicit application, undo and conversation history; opt-in native function calling | Browser-dependent voice and project tools are available. Reference-specific handlers still differ |
-| Research | Project manager requests, explicit public search via optional Brave integration, source approval and project-scoped evidence | No page extraction, provider-independent search or automatic fact verification |
-| Context | Ranked project files, search, decision memory and approximate token budgets | Optional revisioned semantic indexes and same-suite retrieval. Provider-specific tokenizers remain open |
-| Versions | Snapshots, comparisons, restoration, design and file forks, three-way merge previews and explicit conflict resolution; GitHub import and publication | Design merges resolve top-level feature subtrees and platform changes. Binary and sensitive files are excluded from import |
-| AI routing | Ordered fallbacks, model limits, retries, usage, estimated pricing and native tool opt-in | Streaming uses the final role’s first target without fallback. Provider metadata and optional tool probes are available. Token estimates learn from reported usage; exact provider tokenizers remain open |
-| Interface | Project, work, team, settings, quality, worker and Copilot views | GhostWriter has additional domain-specific screens and interaction patterns |
-| Verification | xUnit, Playwright, native VM adapters, registered remote workers and flow mapping | Native SDKs, real hosts and toolchains require separate provisioning. Flow links rely on test name markers |
-| Integration | Read-only contextual MCP and CLI | MCP is stateless and has no streaming or mutation tools |
-| Settings | GitHub, Google Drive and OneDrive replicas | Optional server-side OAuth with encrypted tokens and refresh |
-| Hosting | Docker, Kubernetes, Cloudflare-compatible HTTPS and GitHub Pages frontend workflow | Pages requires an independently hosted HTTPS API and workers |
+| Area | Factory coverage | Evidence | Remaining work or boundary |
+| --- | --- | --- | --- |
+| Brainstorming | Roles, alternatives, selection before creation and forks | [Acceptance tests](../tests/backend/AcceptanceBudgetTests.cs), [work tests](../tests/backend/ProjectWorkTests.cs) | Compare remaining reference modes individually. |
+| Autopilot and team | Design, scaffold, tests, code, review, gates, role routing, voting and independent acceptance | [Workflow tests](../tests/backend/FactoryWorkflowTests.cs), [team tests](../tests/backend/ProjectWorkTests.cs), [presets](../tests/backend/ProjectTeamPresetTests.cs) | End-to-end operation depends on configured AI and a trusted verification worker. |
+| Checkpoints | Revision-scoped squad responses survive route changes, with legacy aliases | [Identity tests](../tests/backend/CheckpointIdentityTests.cs) | Legacy entries require the original settings for discovery. Per-request provider provenance is not linked to the checkpoint. |
+| Copilot | Page contracts, scoped tools, proposals, undo, voice and squad streaming | [Copilot tests](../tests/backend/CopilotTests.cs), [streaming tests](../tests/backend/CopilotSquadStreamingTests.cs), [browser tests](../tests/frontend/copilot.spec.ts) | Compare the reference page handlers individually. Streaming uses the final target without fallback. |
+| Research | Brave search, supplied evidence, synthesis and human approval | [Research tests](../tests/backend/ResearchTests.cs), [specialist tests](../tests/backend/SpecialistResearchTests.cs) | Page extraction, additional providers and automated source verification remain open. |
+| Context | Lexical ranking, optional revisioned embeddings and suite search | [Index tests](../tests/backend/SemanticIndexTests.cs) | Provider-specific tokenizers remain open. Embeddings require explicit configuration. |
+| Versions | Snapshots, forks, three-way design and file merges | [Design tests](../tests/backend/DesignMergeTests.cs), [text tests](../tests/backend/ThreeWayMergeTests.cs) | Compare AI-assisted version selection and regeneration. Binary and sensitive imports are excluded. |
+| AI routing | Ordered fallback, retry, usage, budgets and capability probes | [Router tests](../tests/backend/AiRouterTests.cs), [budget tests](../tests/backend/AcceptanceBudgetTests.cs) | Token counts are estimates. Streaming uses one target. |
+| Interface | Project, team, settings, quality, worker and Copilot views | [Browser tests](../tests/frontend/shell.spec.ts), [guide captures](../tests/frontend) | Reference-specific screens and interactions need a separate comparison. |
+| Verification | xUnit, Playwright, native adapters, remote workers and flow mapping | [Worker tests](../tests/backend/RemoteWorkerTests.cs), [platform guide](platforms.md) | Real native SDKs, VM hosts and toolchains require provisioned machines. Flow mapping uses test name markers. |
+| Integration | Read-only contextual MCP and CLI | [MCP tests](../tests/backend/McpTests.cs) | MCP is stateless and has no streaming or mutation tools. |
+| Settings | GitHub, Google Drive and OneDrive OAuth and static tokens | [OAuth tests](../tests/backend/OAuthConnectionsTests.cs) | Live consent and renewal require registered applications. |
+| Hosting | Docker, Kubernetes and Pages frontend deployment | [Operations](operations.md), [Pages](pages.md) | Pages requires a separately reachable HTTPS API. Validate deployment and scaling on the target cluster. |
 
-See [remote verification](remote-verification.md), [Copilot](copilot.md),
-[project team](project-work.md), [team presets](team-presets.md) and [repository workflow](repository-workflow.md). See [semantic context](semantic-context.md).
-The reference GhostWriter [editorial engine](https://github.com/KeyserDSoze/GhostWriterFramework/blob/main/docs/editorial-engine.md),
-[pilot stages](https://github.com/KeyserDSoze/GhostWriterFramework/blob/main/packages/engine/src/squads/stages.ts)
-and [Copilot page registry](https://github.com/KeyserDSoze/GhostWriterFramework/blob/main/src/narrarium-site/src/assistant/pages/registry.ts)
-provide comparison points.
+Reference comparison points include the [engine](https://github.com/KeyserDSoze/GhostWriterFramework/blob/b05d1356913ac2e94ec1248f3cc9df881c716ef9/docs/editorial-engine.md),
+[checkpoints](https://github.com/KeyserDSoze/GhostWriterFramework/blob/b05d1356913ac2e94ec1248f3cc9df881c716ef9/docs/checkpoints.md),
+[research](https://github.com/KeyserDSoze/GhostWriterFramework/blob/b05d1356913ac2e94ec1248f3cc9df881c716ef9/docs/researchers.md)
+and [page registry](https://github.com/KeyserDSoze/GhostWriterFramework/blob/b05d1356913ac2e94ec1248f3cc9df881c716ef9/src/narrarium-site/src/assistant/pages/registry.ts).
+
+See [checkpoint review](../reports/tests/checkpoint-review.md),
+[Copilot](copilot.md), [project team](project-work.md),
+[team presets](team-presets.md), [repository workflow](repository-workflow.md)
+and [semantic context](semantic-context.md).
 
 Complete parity requires a maintained inventory of behaviors and equivalent
-acceptance tests for each item.
-
-## Verification boundaries
-
-The capability probe is operator initiated. It reports compatible catalog
-metadata and can test native tools with a small paid request. Azure catalog
-metadata is skipped because deployment names can differ from model names.
-Context calibration uses reported usage. Exact model tokenizers remain open.
-OAuth requires registered provider applications, callback URLs and a shared
-encryption key. Static server tokens remain available as a fallback. See
-[OAuth connections](oauth-connections.md). Native SDK and VM validation requires
-provisioned hosts. The matrix describes functional coverage and does not imply
-pixel or provider equivalence.
+acceptance tests for each item. Live provider and native host checks remain
+separate from automated tests using simulated services.

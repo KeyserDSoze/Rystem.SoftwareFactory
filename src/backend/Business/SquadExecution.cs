@@ -11,6 +11,33 @@ public sealed record CheckpointInfo(long ProjectRevision, string Task, string Ro
 
 public sealed class SquadExecution(IDocumentStore store, IAiRouter ai)
 {
+    private static string Digest<T>(T value) => Convert.ToHexString(
+        SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value))));
+
+    private async Task<Stored<AiCheckpoint>?> Checkpoint(string key, string legacyKey, CancellationToken ct)
+    {
+        var current = await store.Get<AiCheckpoint>("ai-checkpoint", key, ct);
+        if (current is not null) return current;
+        // An alias preserves the original checkpoint and its timestamp without
+        // double-counting it in history or the autopilot's call budget.
+        var alias = await store.Get<string>("ai-checkpoint-alias", key, ct);
+        if (alias is null)
+        {
+            var legacy = await store.Get<AiCheckpoint>("ai-checkpoint", legacyKey, ct);
+            if (legacy is null) return null;
+            try
+            {
+                await store.Save("ai-checkpoint-alias", key, legacyKey, 0, ct);
+                return legacy;
+            }
+            catch (ConcurrencyException)
+            {
+                alias = await store.Get<string>("ai-checkpoint-alias", key, ct);
+            }
+        }
+        return alias is null ? null : await store.Get<AiCheckpoint>("ai-checkpoint", alias.Value, ct);
+    }
+
     public static (RoleProfile[] Roles, int Rounds) Plan(FactorySettings settings, string task)
     {
         var squad = (settings.Squads ?? []).FirstOrDefault(s => s.Task == task);
@@ -54,9 +81,11 @@ public sealed class SquadExecution(IDocumentStore store, IAiRouter ai)
                 ? settings with { Routes = new(settings.Routes) { [task] = role.Targets } } : settings;
             var prompt = instruction + "\nRole: " + role.Instructions +
                 "\nUse output language: " + settings.Language + ". Keep JSON keys unchanged.";
-            var keyMaterial = JsonSerializer.Serialize(new { projectId, revision, task, role.Id, round, routed, prompt, input });
-            var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(keyMaterial)));
-            var cached = await store.Get<AiCheckpoint>("ai-checkpoint", key, ct);
+            // Routing controls how a request is served. A completed response
+            // remains reusable when only the provider or its limits change.
+            var key = Digest(new { version = 2, projectId, revision, task, role.Id, round, prompt, input });
+            var legacyKey = Digest(new { projectId, revision, task, role.Id, round, routed, prompt, input });
+            var cached = await Checkpoint(key, legacyKey, ct);
             if (cached is not null) response = cached.Value.Output;
             else
             {

@@ -24,3 +24,16 @@ Context estimates use a character heuristic calibrated against up to 20 recent
 successful requests for the same integration and model. At least three samples
 are required. The maximum observed ratio is bounded between 1 and 4. Provider
 tokenization can still differ. Configured token limits remain operator-managed.
+
+## Project checkpoints
+
+Squad responses are keyed by project revision, task, role, round, prompt and
+input. Changing the AI route or token limits alone reuses the saved response.
+A changed revision or prompt creates a new request. To reuse an older
+configuration-dependent checkpoint, first resume with its original settings.
+The resulting alias allows later route changes without duplicating history.
+
+This applies to project squad checkpoints. Interactive Copilot conversations
+and project-team work runs have their own persistence. Concurrent requests may
+both reach the provider before a checkpoint is saved. Usage records track
+provider attempts separately.

@@ -144,3 +144,9 @@ begins when they finish. These extra calls may incur provider costs.
 Proposals still require your approval.
 
 ![Copilot streaming](../images/copilot-squad-en.png)
+
+## AI checkpoints
+
+Changing an AI route alone reuses completed squad checkpoints for the same project revision and request. A new revision or changed prompt creates a new checkpoint.
+
+![Project checkpoints](../images/checkpoints-en.png)

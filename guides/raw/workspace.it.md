@@ -146,3 +146,9 @@ interni. Lo streaming inizia quando hanno terminato. Le chiamate aggiuntive
 possono comportare costi. Le proposte richiedono ancora la tua approvazione.
 
 ![Streaming Copilot](../images/copilot-squad-it.png)
+
+## Checkpoint AI
+
+Cambiare soltanto il modello o la rotta AI riutilizza i checkpoint completati per la stessa revisione e richiesta. Una nuova revisione o un prompt diverso crea un nuovo checkpoint.
+
+![Checkpoint del progetto](../images/checkpoints-it.png)
