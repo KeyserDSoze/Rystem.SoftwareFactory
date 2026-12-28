@@ -1,0 +1,66 @@
+# Project team and decisions
+
+Software Factory keeps a persistent work record for design, scaffold, tests,
+implementation and review. The guided workspace and Autopilot share this
+workflow. Generated code still requires red and green verification.
+
+## Team
+
+The software role catalog includes the project manager, product owner,
+business analyst, stakeholder representative, architect, UX/UI designer,
+platform developers, artist, QA, security, DevOps, data, documentation and
+support specialists. Brainstormers and functional analysts are also available
+in the default roles. Add catalog roles in AI teams, then assign them to task
+squads or project team profiles. Each role can use its own ordered AI targets.
+Catalog roles do not join default squads automatically.
+
+A project team profile selects the lead contributor, independent reviewers,
+project manager, optional consultants, round limit and scoring thresholds.
+The project manager assesses findings, decides whether work proceeds and
+can request another round. A passing decision cannot bypass configured review
+thresholds or accepted major and critical findings. A human can apply a passing
+candidate in the workspace. Autopilot can apply it when automatic application
+is enabled. Design and scaffold gates can also pause Autopilot.
+
+Each completed step, candidate, finding and decision is saved. Revisions and
+leases protect concurrent writes. The AI call budget counts logical steps.
+Provider fallback attempts and failed requests can incur additional costs.
+
+## Context and research
+
+Context ranks project files and decisions against a query and estimates token
+usage. The estimate uses a character heuristic. Project decisions retain their
+reasons and are available to later runs. Tool results and generated content
+remain untrusted.
+
+A profile can assign up to six consultants and allow up to three research
+requests. Consultants independently advise the lead and project manager.
+A research request pauses the run for human review. Review the public query
+before sending it to the optional Brave Search integration, or enter a source
+manually. Record a finding and approve it with a reason, or decline the request.
+Search snippets require human verification. Resume Autopilot after resolution.
+Set `Research:BraveToken` on the API, or `FACTORY_BRAVE_SEARCH_KEY` for
+Compose and Kubernetes. The key stays on the server.
+
+## Versions and merges
+
+Every project change saves the preceding revision. Restore requires the current
+revision and stopped Autopilot. A candidate can be forked and reviewed again.
+
+Before scaffolding, fork a ready or approved design and preview a three-way
+merge. Independent top-level feature subtrees merge automatically. Concurrent
+changes to the same subtree and incompatible feature ordering require a choice.
+The merged design is validated for dependencies and flow references, and
+approval is reset. Platform changes require manual reconciliation.
+
+After scaffolding, file forks support three-way line merges. Resolve overlapping
+changes explicitly. Merge tests and verify red before merging implementation.
+File merges invalidate affected verification. Both merge types check revisions
+and require stopped Autopilot when applying. Snapshots can contain sensitive
+project content and require the same access and retention controls as projects.
+
+## Compatibility
+
+Existing stored runs and settings can still be read. The API retains the old
+route aliases for existing clients. New responses use the project-team field
+names, including `projectManager` and `projectTeamProfiles`.

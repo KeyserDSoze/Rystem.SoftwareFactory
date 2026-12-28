@@ -18,10 +18,10 @@ public sealed class ResearchTests
         await Assert.ThrowsAsync<DomainException>(() => workspace.Create(project.Value.Id, "Stock", "Finding",
             [new("http://example.com", "Evidence")], default));
         var note = await workspace.Create(project.Value.Id, "Stock", "Finding", source, default);
-        var editorial = new EditorialEngine(store, factory, null!);
-        Assert.Empty((await editorial.Context(project.Value.Id, null, null, default)).Research!);
+        var work = new ProjectWorkflow(store, factory, null!);
+        Assert.Empty((await work.Context(project.Value.Id, null, null, default)).Research!);
         await workspace.Decide(note.Value.Id, note.Revision, true, "Reviewed", default);
-        Assert.Single((await editorial.Context(project.Value.Id, null, null, default)).Research!);
+        Assert.Single((await work.Context(project.Value.Id, null, null, default)).Research!);
         await Assert.ThrowsAsync<ConcurrencyException>(() => workspace.Decide(note.Value.Id, note.Revision, false, "Changed", default));
     }
 }

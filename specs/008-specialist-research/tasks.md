@@ -1,6 +1,6 @@
 # Tasks
 
-- [x] Add consultant roles and bounded director requests.
+- [x] Add consultant roles and bounded project manager requests.
 - [x] Persist consultations and research decisions.
 - [x] Add optional search adapter and explicit query UI.
 - [x] Pause and resume Autopilot around research.

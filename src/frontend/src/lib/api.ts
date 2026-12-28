@@ -14,15 +14,15 @@ export type Settings = {
   integrations: { id: string; baseUrl: string; model: string; secretId: string; provider?: string; apiVersion?: string | null;
     maxRetries?: number; nativeTools?: boolean; maxInputTokens?: number | null; maxOutputTokens?: number | null; inputPricePerMillion?: number | null; outputPricePerMillion?: number | null }[];
   routes: Record<string, { integrationId: string }[]>;
-  roles: { id: string; instructions: string; task: string; targets?: { integrationId: string }[] }[];
+  roles: { id: string; instructions: string; task: string; targets?: { integrationId: string }[]; includeInDefaultSquads?: boolean }[];
   squads?: { id: string; task: string; roleIds: string[]; rounds: number }[] | null;
-  editorialProfiles?: EditorialProfile[] | null;
+  projectTeamProfiles?: ProjectTeamProfile[] | null;
 };
-export type EditorialKind = 'design' | 'scaffold' | 'tests' | 'code' | 'review';
-export type EditorialProfile = { kind: EditorialKind; creatorRoleId: string; reviewerRoleIds: string[]; directorRoleId: string; maxRounds: number; minimumScore: number; criteriaTargets?: Record<string, number>; minimumReviewerAverage?: number | null; minimumReviewerVotes?: number; consultantRoleIds?: string[]; maxResearchRequests?: number };
-export type EditorialRun = { id: string; projectId: string; baseRevision: number; kind: EditorialKind; featureId: string | null;
+export type ProjectWorkKind = 'design' | 'scaffold' | 'tests' | 'code' | 'review';
+export type ProjectTeamProfile = { kind: ProjectWorkKind; creatorRoleId: string; reviewerRoleIds: string[]; projectManagerRoleId: string; maxRounds: number; minimumScore: number; criteriaTargets?: Record<string, number>; minimumReviewerAverage?: number | null; minimumReviewerVotes?: number; consultantRoleIds?: string[]; maxResearchRequests?: number };
+export type ProjectWorkRun = { id: string; projectId: string; baseRevision: number; kind: ProjectWorkKind; featureId: string | null;
   phase: string; round: number; calls: number; createdAt: string; message: string | null;
-  lineup: { creator: { id: string }; reviewers: { id: string }[]; director: { id: string }; maxRounds: number; minimumScore: number; criteriaTargets?: Record<string, number>; minimumReviewerAverage?: number | null; minimumReviewerVotes?: number };
+  lineup: { creator: { id: string }; reviewers: { id: string }[]; projectManager: { id: string }; maxRounds: number; minimumScore: number; criteriaTargets?: Record<string, number>; minimumReviewerAverage?: number | null; minimumReviewerVotes?: number };
   ideas: { roleId: string; round: number; text: string }[];
   consultations?: { roleId: string; round: number; text: string }[] | null;
   research?: { request: { query: string; reason: string }; noteId: string | null; outcome: string }[] | null;
@@ -30,7 +30,7 @@ export type EditorialRun = { id: string; projectId: string; baseRevision: number
     decision: { verdict: string; score: number; reason: string; actions: { finding: number; decision: string; reason: string; fix: string }[] } | null }[] };
 export type Decision = { id: string; topic: string; decision: string; reason: string; at: string; runId: string | null };
 export type Autopilot = { projectId: string; status: string; repairs: number; maxRepairs: number; message: string | null;
-  maxAiCalls: number; autoApproveDesign: boolean; autoApproveScaffold: boolean; useEditorial?: boolean; autoApplyEditorial?: boolean };
+  maxAiCalls: number; autoApproveDesign: boolean; autoApproveScaffold: boolean; useTeamWorkflow?: boolean; autoApplyTeamWork?: boolean };
 export type PlanStep = { task: string; roles: string[]; rounds: number; calls: number };
 export type VerificationCheck = { name: string; status: string; platform: string };
 export type Job = { id: string; projectRevision: number; phase: string; status: string; summary: string | null;
@@ -44,7 +44,8 @@ export const defaultSettings: Settings = {
     { id: 'functional-analyst', instructions: 'Refine features into testable requirements.', task: 'analysis' },
     { id: 'test-engineer', instructions: 'Design tests before implementation.', task: 'test-design' },
     { id: 'developer', instructions: 'Implement using DDD and TDD.', task: 'implementation' },
-    { id: 'reviewer', instructions: 'Review behavior and test coverage.', task: 'review' }
+    { id: 'reviewer', instructions: 'Review behavior and test coverage.', task: 'review' },
+    { id: 'project-manager', instructions: 'Decide whether the work can proceed and address findings.', task: 'review', includeInDefaultSquads: false }
   ]
 };
 export function normalizeApiBase(value: string): string {

@@ -15,7 +15,7 @@ public sealed class SquadExecution(IDocumentStore store, IAiRouter ai)
     {
         var squad = (settings.Squads ?? []).FirstOrDefault(s => s.Task == task);
         return squad is null
-            ? (settings.Roles.Where(r => r.Task == task).Take(12).ToArray(), 1)
+            ? (settings.Roles.Where(r => r.Task == task && r.IncludeInDefaultSquads).Take(12).ToArray(), 1)
             : (squad.RoleIds.Select(id => settings.Roles.Single(r => r.Id == id)).ToArray(), squad.Rounds);
     }
 

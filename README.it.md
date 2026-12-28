@@ -14,9 +14,12 @@ Il Copilot usa strumenti contestuali e propone modifiche da approvare. Le squadr
 
 Le istruzioni per pubblicare la UI su GitHub Pages sono in [GitHub Pages](docs/pages.md). API e worker devono essere ospitati separatamente. Per i dettagli operativi consulta [Copilot e squadre](docs/copilot.md).
 
-## Redazione e versioni
+## Squadra di progetto e versioni
 
-La redazione conserva proposte, valutazioni e decisioni per ogni ciclo. Puoi configurare le squadre, confrontare e ripristinare revisioni, cercare file e consultare l’utilizzo AI. L’autopilot mantiene le verifiche rosso e verde. Consulta [Redazione](docs/editorial.md) e [Utilizzo AI](docs/ai-usage.md).
+Analisti, sviluppatori, revisori e specialisti contribuiscono al progetto.
+Il capo progetto decide se proseguire. Puoi configurare ruoli e modelli,
+confrontare e ripristinare revisioni, cercare file e consultare l’utilizzo AI.
+Consulta [Squadra di progetto](docs/project-work.md) e [Utilizzo AI](docs/ai-usage.md).
 
 ## Installazione locale
 

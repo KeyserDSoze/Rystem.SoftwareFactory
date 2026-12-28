@@ -90,11 +90,11 @@ public sealed class SpecialistResearchTests
         var ai = new Ai("brainstorm", "specialist guidance", design, review, review, request, approve);
         var factory = new FactoryService(store, ai, new Replicas());
         var settings = FactorySettings.Default() with {
-            EditorialProfiles = [new("design", "functional-analyst", ["reviewer", "functional-analyst"], "reviewer",
+            ProjectTeamProfiles = [new("design", "functional-analyst", ["reviewer", "functional-analyst"], "reviewer",
                 ConsultantRoleIds: ["test-engineer"], MaxResearchRequests: 1)] };
         await factory.SaveSettings(settings, 0, default);
         var workspace = new ResearchWorkspace(store, factory, ai, new FakeSearch());
-        var engine = new EditorialEngine(store, factory, ai, workspace);
+        var engine = new ProjectWorkflow(store, factory, ai, workspace);
         var project = await factory.Create("Inventory", "Track stock", null, ["dotnet"], default);
         var run = await engine.Start(project.Value.Id, project.Revision, "design", null, default);
         while (run.Value.Phase is "brainstorm" or "consult" or "create" or "review" or "decide")
@@ -119,9 +119,9 @@ public sealed class SpecialistResearchTests
     public void InvalidConsultantsAndResearchBudgetsAreRejected()
     {
         var settings = FactorySettings.Default();
-        Assert.Throws<DomainException>(() => (settings with { EditorialProfiles = [
+        Assert.Throws<DomainException>(() => (settings with { ProjectTeamProfiles = [
             new("design", "brainstormer", ["reviewer"], "reviewer", ConsultantRoleIds: ["missing"])] }).Validate());
-        Assert.Throws<DomainException>(() => (settings with { EditorialProfiles = [
+        Assert.Throws<DomainException>(() => (settings with { ProjectTeamProfiles = [
             new("design", "brainstormer", ["reviewer"], "reviewer", MaxResearchRequests: 4)] }).Validate());
     }
 }

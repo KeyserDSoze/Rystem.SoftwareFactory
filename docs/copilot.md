@@ -27,7 +27,7 @@ The UI and workflows are adapted for software generation. They do not import the
 
 ## Project tools
 
-For a selected project, Copilot can search files, list paths, inspect a feature, compare a saved revision, read decision memory and inspect editorial runs and context estimates. Conversations retain recent messages and a bounded summary of older messages.
+For a selected project, Copilot can search files, list paths, inspect a feature, compare a saved revision, read decision memory and inspect project work runs and context estimates. Conversations retain recent messages and a bounded summary of older messages.
 
 ## Page contracts and native tools
 

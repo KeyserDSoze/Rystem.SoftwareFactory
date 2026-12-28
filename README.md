@@ -33,9 +33,13 @@ The workspace includes a contextual Copilot, configurable AI squads and an Autop
 
 The [GitHub Pages workflow](docs/pages.md) builds the static frontend on every push to main. Enable Pages and the deployment variable to publish. The API and workers run separately.
 
-## Editorial workflow
+## Project team and decisions
 
-The guided workspace and Autopilot support persistent editorial runs with configurable creators, reviewers and directors. Inspect candidates, decisions, context, version history and AI usage in the workspace. See the [editorial engine](docs/editorial.md), [AI usage](docs/ai-usage.md) and [GhostWriter comparison](docs/parity.md).
+The project team includes analysts, developers, reviewers and specialists. The
+project manager decides whether work proceeds. Configure roles, AI targets,
+review thresholds and research in the workspace. Inspect candidates, decisions,
+context, version history and AI usage. See [Project team](docs/project-work.md),
+[AI usage](docs/ai-usage.md) and [GhostWriter comparison](docs/parity.md).
 
 ## Development
 

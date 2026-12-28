@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Factory.Domains;
 
 namespace Factory.Business;
@@ -5,16 +6,22 @@ namespace Factory.Business;
 public sealed record AutopilotSession(Guid ProjectId, string Status, int Repairs, int MaxRepairs,
     Guid? Lease, DateTimeOffset? LeaseUntil, string? Message, DateTimeOffset? StartedAt = null,
     int MaxAiCalls = 100, bool AutoApproveDesign = true, bool AutoApproveScaffold = true,
-    bool UseEditorial = false, bool AutoApplyEditorial = true);
+    bool UseTeamWorkflow = false, bool AutoApplyTeamWork = true)
+{
+    [JsonPropertyName("useEditorial"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LegacyUse { get => null; init { if (value.HasValue) UseTeamWorkflow = value.Value; } }
+    [JsonPropertyName("autoApplyEditorial"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LegacyApply { get => null; init { if (value.HasValue) AutoApplyTeamWork = value.Value; } }
+}
 public sealed record AutopilotPlanStep(string Task, string[] Roles, int Rounds, int Calls);
 
-public sealed class Autopilot(IDocumentStore store, FactoryService factory, VerificationQueue queue, EditorialEngine? editorial = null)
+public sealed class Autopilot(IDocumentStore store, FactoryService factory, VerificationQueue queue, ProjectWorkflow? work = null)
 {
     public Task<Stored<AutopilotSession>?> Get(Guid id, CancellationToken ct) =>
         store.Get<AutopilotSession>("autopilot", id.ToString(), ct);
 
     public async Task<AutopilotSession> Start(Guid id, int maxRepairs, CancellationToken ct, int maxAiCalls = 100,
-        bool autoApproveDesign = true, bool autoApproveScaffold = true, bool useEditorial = false, bool autoApplyEditorial = true)
+        bool autoApproveDesign = true, bool autoApproveScaffold = true, bool useTeamWorkflow = false, bool autoApplyTeamWork = true)
     {
         if (maxRepairs is < 0 or > 5) throw new DomainException("Choose between zero and five repairs.");
         if (maxAiCalls is < 1 or > 1000) throw new DomainException("Choose between one and 1000 AI calls.");
@@ -23,7 +30,7 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
         var current = await Get(id, ct);
         if (current?.Value.Status is "running" or "waiting") throw new DomainException("Autopilot is already active.");
         var session = new AutopilotSession(id, "running", 0, maxRepairs, null, null, null,
-            DateTimeOffset.UtcNow, maxAiCalls, autoApproveDesign, autoApproveScaffold, useEditorial, autoApplyEditorial);
+            DateTimeOffset.UtcNow, maxAiCalls, autoApproveDesign, autoApproveScaffold, useTeamWorkflow, autoApplyTeamWork);
         await store.Save("autopilot", id.ToString(), session, current?.Revision ?? 0, ct);
         return session;
     }
@@ -65,7 +72,7 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
         var settings = (await factory.Settings(ct)).Value;
         var completed = (await store.List<AiCheckpoint>("ai-checkpoint", ct))
             .Count(x => x.Value.ProjectId == session.ProjectId && x.Value.CompletedAt >= session.StartedAt);
-        completed += (await store.List<EditorialRun>("editorial-run", ct)).Select(x => x.Value)
+        completed += (await store.List<ProjectWorkRun>("editorial-run", ct)).Select(x => x.Value)
             .Where(x => x.ProjectId == session.ProjectId && x.CreatedAt >= session.StartedAt).Sum(x => x.Calls);
         var required = tasks.Sum(task =>
         {
@@ -76,21 +83,21 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
             throw new DomainException("The AI call budget was reached. Start a new session with a larger budget.");
     }
 
-    private async Task<AutopilotSession> EditorialStep(AutopilotSession session, Stored<SoftwareProject> project,
+    private async Task<AutopilotSession> ProjectWorkStep(AutopilotSession session, Stored<SoftwareProject> project,
         string kind, CancellationToken ct, string? featureId = null)
     {
-        if (editorial is null) throw new DomainException("The editorial engine is unavailable.");
-        var runs = await editorial.Runs(session.ProjectId, ct);
+        if (work is null) throw new DomainException("The work engine is unavailable.");
+        var runs = await work.Runs(session.ProjectId, ct);
         var run = runs.FirstOrDefault(x => x.Value.BaseRevision == project.Revision && x.Value.Kind == kind &&
             x.Value.FeatureId == featureId && x.Value.PilotStartedAt == session.StartedAt && x.Value.Phase is not ("cancelled" or "applied"));
-        run ??= await editorial.Start(session.ProjectId, project.Revision, kind, featureId, ct, session.StartedAt);
+        run ??= await work.Start(session.ProjectId, project.Revision, kind, featureId, ct, session.StartedAt);
         if (run.Value.Phase == "awaiting-research")
-            return session with { Status = "waiting", Message = "Resolve the research request in editorial run " + run.Value.Id + ", then resume." };
+            return session with { Status = "waiting", Message = "Resolve the research request in work run " + run.Value.Id + ", then resume." };
         if (run.Value.Phase == "awaiting-approval")
         {
-            if (!session.AutoApplyEditorial)
-                return session with { Status = "waiting", Message = "Review and apply editorial run " + run.Value.Id + ", then resume." };
-            await editorial.Apply(run.Value.Id, run.Revision, ct);
+            if (!session.AutoApplyTeamWork)
+                return session with { Status = "waiting", Message = "Review and apply work run " + run.Value.Id + ", then resume." };
+            await work.Apply(run.Value.Id, run.Revision, ct);
         }
         else if (run.Value.Phase is "brainstorm" or "consult" or "create" or "review" or "decide")
         {
@@ -98,9 +105,9 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
                 .Count(x => x.Value.ProjectId == session.ProjectId && x.Value.CompletedAt >= session.StartedAt);
             completed += runs.Where(x => x.Value.PilotStartedAt == session.StartedAt).Sum(x => x.Value.Calls);
             if (completed >= session.MaxAiCalls) throw new DomainException("The AI call budget was reached. Start a new session with a larger budget.");
-            await editorial.Step(run.Value.Id, run.Revision, ct);
+            await work.Step(run.Value.Id, run.Revision, ct);
         }
-        else throw new DomainException("The editorial run exhausted its rounds. Cancel it or adjust the editorial profile before retrying.");
+        else throw new DomainException("The work run exhausted its rounds. Cancel it or adjust the work profile before retrying.");
         return session;
     }
 
@@ -120,23 +127,23 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
                 var project = await factory.Project(session.ProjectId, ct);
                 var p = project.Value;
                 string? featureId = null;
-                string? editorialKind = p.Stage switch
+                string? workKind = p.Stage switch
                 {
                     ProjectStage.Draft => "design", ProjectStage.DesignApproved => "scaffold",
                     ProjectStage.GreenVerified => "review", _ => null
                 };
-                if (session.UseEditorial && p.Stage is ProjectStage.ScriptApproved or ProjectStage.TestsReady or
+                if (session.UseTeamWorkflow && p.Stage is ProjectStage.ScriptApproved or ProjectStage.TestsReady or
                     ProjectStage.RedVerified or ProjectStage.CodeReady)
                 {
                     var kind = p.Stage is ProjectStage.ScriptApproved or ProjectStage.TestsReady ? "tests" : "code";
-                    var applied = (await editorial!.Runs(p.Id, ct)).Where(r => r.Value.Kind == kind &&
+                    var applied = (await work!.Runs(p.Id, ct)).Where(r => r.Value.Kind == kind &&
                         r.Value.PilotStartedAt == session.StartedAt && r.Value.Phase == "applied")
                         .Select(r => r.Value.FeatureId).ToHashSet(StringComparer.Ordinal);
                     featureId = FeaturePlanner.Plan(p.Features).FirstOrDefault(f => !applied.Contains(f.Id))?.Id;
-                    if (featureId is not null) editorialKind = kind;
+                    if (featureId is not null) workKind = kind;
                 }
-                if (session.UseEditorial && editorialKind is not null)
-                    next = await EditorialStep(claimed, project, editorialKind, ct, featureId);
+                if (session.UseTeamWorkflow && workKind is not null)
+                    next = await ProjectWorkStep(claimed, project, workKind, ct, featureId);
                 else switch (p.Stage)
                 {
                     case ProjectStage.Draft:

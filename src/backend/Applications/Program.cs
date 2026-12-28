@@ -48,7 +48,7 @@ builder.Services.AddScoped<RepositoryWorkflow>();
 builder.Services.AddHttpClient("github-source", c => c.Timeout = TimeSpan.FromSeconds(60))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<Autopilot>();
-builder.Services.AddScoped<EditorialEngine>();
+builder.Services.AddScoped<ProjectWorkflow>();
 builder.Services.AddScoped<Copilot>();
 builder.Services.AddScoped<McpGateway>();
 builder.Services.AddScoped<ResearchWorkspace>();
@@ -56,6 +56,7 @@ builder.Services.AddScoped<IResearchSearch, BraveResearchSearch>();
 builder.Services.AddHttpClient("research-search", c => c.Timeout = TimeSpan.FromSeconds(20)).RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<ProjectMerges>();
+builder.Services.AddScoped<DesignMerges>();
 var origins = (builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
     .Where(x => !string.IsNullOrWhiteSpace(x)).ToArray();
 foreach (var origin in origins)
@@ -148,6 +149,13 @@ api.MapPost("/projects/{id:guid}/versions/{target:long}/restore", async (Guid id
         throw new DomainException("Stop autopilot before restoring a project version.");
     return await s.Restore(id, target, r.Revision, ct);
 });
+api.MapGet("/projects/{id:guid}/design/forks", (Guid id, DesignMerges m, CancellationToken ct) => m.Forks(id, ct));
+api.MapPost("/projects/{id:guid}/design/fork", (Guid id, ProjectForkRequest r, DesignMerges m, CancellationToken ct) =>
+    m.Fork(id, r.Revision, r.Name, ct));
+api.MapPost("/projects/{id:guid}/design/merge/preview", (Guid id, MergePreviewRequest r, DesignMerges m, CancellationToken ct) =>
+    m.Preview(id, r.SourceId, r.SourceRevision, ct));
+api.MapPost("/projects/{id:guid}/design/merge", (Guid id, DesignMergeRequest r, DesignMerges m, CancellationToken ct) =>
+    m.Apply(id, r.Revision, r.SourceId, r.SourceRevision, r.Resolutions, r.OrderChoice, ct));
 api.MapPost("/projects/{id:guid}/design", (Guid id, DesignRequest r, FactoryService s, CancellationToken ct) =>
     s.Change(id, r.Revision, p => p.SetDesign(r.Features), ct));
 api.MapPost("/projects/{id:guid}/approve-design", (Guid id, RevisionRequest r, FactoryService s, CancellationToken ct) =>
@@ -161,7 +169,7 @@ api.MapGet("/projects/{id:guid}/autopilot", async (Guid id, Autopilot pilot, Can
     return session is null ? Results.NoContent() : Results.Ok(session.Value);
 });
 api.MapPost("/projects/{id:guid}/autopilot/start", (Guid id, AutopilotStart r, Autopilot pilot, CancellationToken ct) =>
-    pilot.Start(id, r.MaxRepairs, ct, r.MaxAiCalls, r.AutoApproveDesign, r.AutoApproveScaffold, r.UseEditorial, r.AutoApplyEditorial));
+    pilot.Start(id, r.MaxRepairs, ct, r.MaxAiCalls, r.AutoApproveDesign, r.AutoApproveScaffold, r.UseTeamWorkflow, r.AutoApplyTeamWork));
 api.MapGet("/projects/{id:guid}/autopilot/plan", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Plan(id, ct));
 api.MapPost("/projects/{id:guid}/autopilot/stop", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Stop(id, ct));
 api.MapPost("/projects/{id:guid}/autopilot/resume", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Resume(id, ct));
@@ -173,29 +181,60 @@ api.MapGet("/projects/{id:guid}/checkpoints", async (Guid id, FactoryService s, 
     return await new SquadExecution(store, ai).History(id, ct);
 });
 api.MapGet("/projects/{id:guid}/proposals", (Guid id, Copilot c, CancellationToken ct) => c.Proposals(id, ct));
-api.MapGet("/projects/{id:guid}/editorial", (Guid id, EditorialEngine e, CancellationToken ct) => e.Runs(id, ct));
-api.MapGet("/editorial/plan", (EditorialEngine e, CancellationToken ct) => e.Plan(ct));
-api.MapPost("/projects/{id:guid}/editorial", (Guid id, EditorialStart r, EditorialEngine e, CancellationToken ct) =>
+api.MapGet("/team/roles/catalog", () => SoftwareTeamCatalog.Roles);
+api.MapGet("/projects/{id:guid}/work", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Runs(id, ct));
+api.MapGet("/work/plan", (ProjectWorkflow e, CancellationToken ct) => e.Plan(ct));
+api.MapPost("/projects/{id:guid}/work", (Guid id, ProjectWorkStart r, ProjectWorkflow e, CancellationToken ct) =>
     e.Start(id, r.Revision, r.Kind, r.FeatureId, ct));
-api.MapGet("/editorial/{id:guid}", (Guid id, EditorialEngine e, CancellationToken ct) => e.Get(id, ct));
-api.MapPost("/editorial/{id:guid}/step", (Guid id, RevisionRequest r, EditorialEngine e, CancellationToken ct) => e.Step(id, r.Revision, ct));
-api.MapPost("/editorial/{id:guid}/apply", async (Guid id, RevisionRequest r, EditorialEngine e, Autopilot p, CancellationToken ct) =>
+api.MapGet("/work/{id:guid}", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Get(id, ct));
+api.MapPost("/work/{id:guid}/step", (Guid id, RevisionRequest r, ProjectWorkflow e, CancellationToken ct) => e.Step(id, r.Revision, ct));
+api.MapPost("/work/{id:guid}/apply", async (Guid id, RevisionRequest r, ProjectWorkflow e, Autopilot p, CancellationToken ct) =>
 {
     var run = await e.Get(id, ct);
     if ((await p.Get(run.Value.ProjectId, ct))?.Value.Status == "running")
-        throw new DomainException("Pause autopilot before applying an editorial candidate.");
+        throw new DomainException("Pause autopilot before applying a project work candidate.");
     return await e.Apply(id, r.Revision, ct);
 });
-api.MapPost("/editorial/{id:guid}/cancel", async (Guid id, RevisionRequest r, EditorialEngine e, Autopilot p, CancellationToken ct) =>
+api.MapPost("/work/{id:guid}/cancel", async (Guid id, RevisionRequest r, ProjectWorkflow e, Autopilot p, CancellationToken ct) =>
 {
     var run = await e.Get(id, ct);
     if ((await p.Get(run.Value.ProjectId, ct))?.Value.Status == "running")
-        throw new DomainException("Pause autopilot before cancelling an editorial run.");
+        throw new DomainException("Pause autopilot before cancelling a project work run.");
     return await e.Cancel(id, r.Revision, ct);
 });
-api.MapPost("/editorial/{id:guid}/fork", (Guid id, EditorialFork r, EditorialEngine e, CancellationToken ct) =>
+api.MapPost("/work/{id:guid}/fork", (Guid id, ProjectWorkFork r, ProjectWorkflow e, CancellationToken ct) =>
     e.Fork(id, r.Revision, r.Round, r.Candidate, ct));
-api.MapPost("/editorial/{id:guid}/research/resolve", async (Guid id, ResolveResearchRequest r, EditorialEngine e, Autopilot p, CancellationToken ct) =>
+api.MapPost("/work/{id:guid}/research/resolve", async (Guid id, ResolveResearchRequest r, ProjectWorkflow e, Autopilot p, CancellationToken ct) =>
+{
+    var run = await e.Get(id, ct);
+    if ((await p.Get(run.Value.ProjectId, ct))?.Value.Status == "running")
+        throw new DomainException("Pause autopilot before resolving research.");
+    return await e.ResolveResearch(id, r.Revision, r.Approve, r.Finding, r.Sources, r.Reason, ct);
+});
+// Compatibility routes for existing clients.
+api.MapGet("/projects/{id:guid}/editorial", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Runs(id, ct));
+api.MapGet("/editorial/plan", (ProjectWorkflow e, CancellationToken ct) => e.Plan(ct));
+api.MapPost("/projects/{id:guid}/editorial", (Guid id, ProjectWorkStart r, ProjectWorkflow e, CancellationToken ct) =>
+    e.Start(id, r.Revision, r.Kind, r.FeatureId, ct));
+api.MapGet("/editorial/{id:guid}", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Get(id, ct));
+api.MapPost("/editorial/{id:guid}/step", (Guid id, RevisionRequest r, ProjectWorkflow e, CancellationToken ct) => e.Step(id, r.Revision, ct));
+api.MapPost("/editorial/{id:guid}/apply", async (Guid id, RevisionRequest r, ProjectWorkflow e, Autopilot p, CancellationToken ct) =>
+{
+    var run = await e.Get(id, ct);
+    if ((await p.Get(run.Value.ProjectId, ct))?.Value.Status == "running")
+        throw new DomainException("Pause autopilot before applying a project work candidate.");
+    return await e.Apply(id, r.Revision, ct);
+});
+api.MapPost("/editorial/{id:guid}/cancel", async (Guid id, RevisionRequest r, ProjectWorkflow e, Autopilot p, CancellationToken ct) =>
+{
+    var run = await e.Get(id, ct);
+    if ((await p.Get(run.Value.ProjectId, ct))?.Value.Status == "running")
+        throw new DomainException("Pause autopilot before cancelling a project work run.");
+    return await e.Cancel(id, r.Revision, ct);
+});
+api.MapPost("/editorial/{id:guid}/fork", (Guid id, ProjectWorkFork r, ProjectWorkflow e, CancellationToken ct) =>
+    e.Fork(id, r.Revision, r.Round, r.Candidate, ct));
+api.MapPost("/editorial/{id:guid}/research/resolve", async (Guid id, ResolveResearchRequest r, ProjectWorkflow e, Autopilot p, CancellationToken ct) =>
 {
     var run = await e.Get(id, ct);
     if ((await p.Get(run.Value.ProjectId, ct))?.Value.Status == "running")
@@ -209,12 +248,12 @@ api.MapPost("/projects/{id:guid}/research", (Guid id, ResearchCreate r, Research
     r.Synthesize ? w.Synthesize(id, r.Topic, r.Sources, ct) : w.Create(id, r.Topic, r.Finding, r.Sources, ct));
 api.MapPost("/research/{id:guid}/decide", (Guid id, ResearchDecision r, ResearchWorkspace w, CancellationToken ct) =>
     w.Decide(id, r.Revision, r.Approve, r.Reason, ct));
-api.MapGet("/projects/{id:guid}/decisions", (Guid id, EditorialEngine e, CancellationToken ct) => e.Memory(id, ct));
-api.MapPost("/projects/{id:guid}/decisions", (Guid id, DecisionRequest r, EditorialEngine e, CancellationToken ct) =>
+api.MapGet("/projects/{id:guid}/decisions", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Memory(id, ct));
+api.MapPost("/projects/{id:guid}/decisions", (Guid id, DecisionRequest r, ProjectWorkflow e, CancellationToken ct) =>
     e.Remember(id, r.Topic, r.Decision, r.Reason, ct));
-api.MapGet("/projects/{id:guid}/context", (Guid id, string? query, string? featureId, EditorialEngine e, CancellationToken ct) =>
+api.MapGet("/projects/{id:guid}/context", (Guid id, string? query, string? featureId, ProjectWorkflow e, CancellationToken ct) =>
     e.Context(id, query, featureId, ct));
-api.MapGet("/projects/{id:guid}/search", (Guid id, string query, EditorialEngine e, CancellationToken ct) => e.Search(id, query, ct));
+api.MapGet("/projects/{id:guid}/search", (Guid id, string query, ProjectWorkflow e, CancellationToken ct) => e.Search(id, query, ct));
 api.MapPost("/mcp", async (System.Text.Json.JsonElement request, HttpContext context, McpGateway gateway, CancellationToken ct) =>
 {
     if (context.Request.Headers.TryGetValue("Origin", out var origin))
@@ -343,10 +382,18 @@ public sealed record ClaimRequest(string[]? Capabilities);
 public sealed record CompletionRequest(Guid Lease, bool ExpectedFailure, bool Passed, string Summary, bool InfrastructureError = false);
 
 public sealed record AutopilotStart(int MaxRepairs, int MaxAiCalls = 100, bool AutoApproveDesign = true, bool AutoApproveScaffold = true,
-    bool UseEditorial = true, bool AutoApplyEditorial = true);
-public sealed record EditorialStart(long Revision, string Kind, string? FeatureId);
-public sealed record EditorialFork(long Revision, int Round, string? Candidate);
+    bool UseTeamWorkflow = true, bool AutoApplyTeamWork = true)
+{
+    [JsonPropertyName("useEditorial"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LegacyUse { get => null; init { if (value.HasValue) UseTeamWorkflow = value.Value; } }
+    [JsonPropertyName("autoApplyEditorial"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LegacyApply { get => null; init { if (value.HasValue) AutoApplyTeamWork = value.Value; } }
+}
+public sealed record ProjectWorkStart(long Revision, string Kind, string? FeatureId);
+public sealed record ProjectWorkFork(long Revision, int Round, string? Candidate);
 public sealed record DecisionRequest(string Topic, string Decision, string Reason);
 
 public sealed record ResearchSearchRequest(string Query);
 public sealed record ResolveResearchRequest(long Revision, bool Approve, string? Finding, ResearchSource[]? Sources, string Reason);
+
+public sealed record DesignMergeRequest(long Revision, Guid SourceId, long SourceRevision, DesignResolution[] Resolutions, string? OrderChoice);

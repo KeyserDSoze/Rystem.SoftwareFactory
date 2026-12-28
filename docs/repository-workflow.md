@@ -18,7 +18,7 @@ creation fails after the branch is created, open the PR manually. Factory
 never pushes directly to the source branch.
 
 Features can specify `dependsOn` with feature IDs. Cycles and missing IDs
-are rejected. Editorial autopilot schedules test and code work in dependency
+are rejected. Project Autopilot schedules test and code work in dependency
 order and verifies the complete project after each phase. Cross-feature
 flows appear for each referenced feature in the plan.
 
@@ -47,5 +47,5 @@ The project workspace accepts findings with HTTPS source references and
 evidence supplied by the operator. Leaving the finding empty requests a
 synthesis from the configured analysis roles. The synthesis uses the supplied
 evidence and does not fetch the URL. Approve or reject each finding with a
-reason. Only approved findings enter editorial context. Source accuracy
+reason. Only approved findings enter project context. Source accuracy
 remains the reviewer's responsibility.

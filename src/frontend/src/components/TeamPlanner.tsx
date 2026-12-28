@@ -9,8 +9,8 @@ export function TeamPlanner({ value, onChange, italian }: {
   const update = (index: number, patch: Partial<typeof squads[number]>) =>
     onChange({ ...value, squads: squads.map((s, i) => i === index ? { ...s, ...patch } : s) });
   return <section className="team-planner"><h3>{italian ? 'Squadre per attività' : 'Task squads'}</h3>
-    <p>{italian ? 'Ordina i ruoli e scegli quanti cicli eseguire. Senza squadra vengono usati i ruoli del task.' :
-      'Order roles and choose the number of rounds. Tasks without a squad use their assigned roles.'}</p>
+    <p>{italian ? 'Ordina i ruoli e scegli quanti cicli eseguire. Senza gruppo si usano i ruoli inclusi nei gruppi predefiniti.' :
+      'Order roles and choose the number of rounds. Activities without a group use roles marked for default groups.'}</p>
     {squads.map((s, i) => <div className="team-card" key={i}>
       <label>ID<Input value={s.id} onChange={e => update(i, { id: e.target.value })}/></label>
       <label>{italian ? 'Attività' : 'Task'}<select className="ui-input" value={s.task} onChange={e =>

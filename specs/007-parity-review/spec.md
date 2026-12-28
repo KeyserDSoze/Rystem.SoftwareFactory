@@ -1,7 +1,7 @@
 # Contextual tools, review votes and project merges
 
 Users can inspect page-specific Copilot suggestions, use optional provider
-function calls and approve proposed feature or routing changes. Editorial
+function calls and approve proposed feature or routing changes. Project team
 reviewers can score configured criteria and vote on candidates. Project owners
 can fork a scaffolded revision and merge files using a three-way preview.
 

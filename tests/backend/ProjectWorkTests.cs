@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Factory.Tests;
 
-public sealed class EditorialTests
+public sealed class ProjectWorkTests
 {
     private sealed class Ai(params string[] replies) : IAiRouter
     {
@@ -31,11 +31,11 @@ public sealed class EditorialTests
     private const string Approve = """{"verdict":"approve","score":8,"reason":"Meets requirements","actions":[]}""";
 
     [Fact]
-    public async Task EditorialRunRequiresReviewAndExplicitApplication()
+    public async Task ProjectRunRequiresReviewAndExplicitApplication()
     {
         var store = new MemoryDocumentStore(); var ai = new Ai("Explore stock", Design, Review, Review, Approve);
         var factory = new FactoryService(store, ai, new Replicas());
-        var engine = new EditorialEngine(store, factory, ai);
+        var engine = new ProjectWorkflow(store, factory, ai);
         var ct = CancellationToken.None;
         var project = await factory.Create("Inventory", "Track stock", null, ["dotnet"], ct);
         var run = await engine.Start(project.Value.Id, project.Revision, "design", null, ct);
@@ -51,7 +51,7 @@ public sealed class EditorialTests
     }
 
     [Fact]
-    public async Task DirectorMustAddressEveryFindingAndCanRequestAnotherRound()
+    public async Task ProjectManagerMustAddressEveryFindingAndCanRequestAnotherRound()
     {
         var store = new MemoryDocumentStore();
         var ai = new Ai("Explore stock", Design, """{"findings":[{"severity":"major","evidence":"No error flow","recommendation":"Add error flow"}]}""", Review,
@@ -59,7 +59,7 @@ public sealed class EditorialTests
             """{"verdict":"revise","score":5,"reason":"Missing errors","actions":[{"finding":0,"decision":"accept","reason":"Valid","fix":"Add error flow"}]}""",
             Design, Review, Review, Approve);
         var factory = new FactoryService(store, ai, new Replicas());
-        var engine = new EditorialEngine(store, factory, ai);
+        var engine = new ProjectWorkflow(store, factory, ai);
         var ct = CancellationToken.None;
         var project = await factory.Create("Inventory", "Track stock", null, ["dotnet"], ct);
         var run = await engine.Start(project.Value.Id, project.Revision, "design", null, ct);
@@ -79,7 +79,7 @@ public sealed class EditorialTests
     {
         var store = new MemoryDocumentStore(); var ai = new Ai();
         var factory = new FactoryService(store, ai, new Replicas());
-        var engine = new EditorialEngine(store, factory, ai);
+        var engine = new ProjectWorkflow(store, factory, ai);
         var ct = CancellationToken.None;
         var one = await factory.Create("One", "Track stock", null, ["dotnet"], ct);
         var two = await factory.Create("Two", "Other", null, ["dotnet"], ct);
@@ -92,7 +92,7 @@ public sealed class EditorialTests
     }
 
     [Fact]
-    public async Task EditorialAutopilotRunsEachStageAndWaitsForVerifiedTests()
+    public async Task TeamAutopilotRunsEachStageAndWaitsForVerifiedTests()
     {
         var store = new MemoryDocumentStore();
         var ai = new Ai("Explore", Design, Review, Review, Approve,
@@ -101,7 +101,7 @@ public sealed class EditorialTests
             """{"artifacts":[{"path":"src/backend/Domains/Stock.cs","content":"stock code"}]}""", Review, Review, Approve,
             """{"review":"Coverage reviewed"}""", Review, Review, Approve);
         var factory = new FactoryService(store, ai, new Replicas());
-        var engine = new EditorialEngine(store, factory, ai);
+        var engine = new ProjectWorkflow(store, factory, ai);
         var queue = new VerificationQueue(store, factory);
         var pilot = new Autopilot(store, factory, queue, engine);
         var ct = CancellationToken.None;
@@ -146,7 +146,7 @@ public sealed class EditorialTests
     {
         var store = new MemoryDocumentStore(); var ai = new Ai("Explore", Design, Review, Review, Approve, Review, Review, Approve);
         var factory = new FactoryService(store, ai, new Replicas());
-        var engine = new EditorialEngine(store, factory, ai); var ct = CancellationToken.None;
+        var engine = new ProjectWorkflow(store, factory, ai); var ct = CancellationToken.None;
         var project = await factory.Create("Inventory", "Track stock", null, ["dotnet"], ct);
         var run = await engine.Start(project.Value.Id, project.Revision, "design", null, ct);
         while (run.Value.Phase is "brainstorm" or "create" or "review" or "decide")
@@ -167,7 +167,7 @@ public sealed class EditorialTests
     {
         var store = new MemoryDocumentStore(); var ai = new Ai(Design, Review, Review, Approve);
         var factory = new FactoryService(store, ai, new Replicas());
-        var engine = new EditorialEngine(store, factory, ai); var ct = CancellationToken.None;
+        var engine = new ProjectWorkflow(store, factory, ai); var ct = CancellationToken.None;
         var project = await factory.Create("Inventory", "Track stock", null, ["dotnet"], ct);
         var stock = new Feature("stock", "Stock", "Track stock", [], ["Listed"], [new("list", "List", ["stock"], ["Open"], "Listed")]);
         var other = new Feature("other", "Other", "Other feature", [], ["Visible"], [new("other-flow", "Other", ["other"], ["Open"], "Visible")]);

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { request, type Decision, type EditorialKind, type EditorialProfile, type EditorialRun, type Feature, type Project, type Settings, type Stored } from '../lib/api';
+import { request, type Decision, type ProjectWorkKind, type ProjectTeamProfile, type ProjectWorkRun, type Feature, type Project, type Settings, type Stored } from '../lib/api';
 import { Button } from './ui/button';
 import { SourceDiscovery, type Source } from './SourceDiscovery';
 import { Input, Textarea } from './ui/input';
 
-const kinds: EditorialKind[] = ['design', 'scaffold', 'tests', 'code', 'review'];
+const kinds: ProjectWorkKind[] = ['design', 'scaffold', 'tests', 'code', 'review'];
 const flatten = (fs: Feature[]): Feature[] => fs.flatMap(f => [f, ...flatten(f.children)]);
-const available = (stage: Project['stage']): EditorialKind[] => {
+const available = (stage: Project['stage']): ProjectWorkKind[] => {
   switch (stage) {
     case 'Draft': case 'DesignReady': return ['design'];
     case 'DesignApproved': return ['scaffold'];
@@ -17,19 +17,19 @@ const available = (stage: Project['stage']): EditorialKind[] => {
   }
 };
 
-export function EditorialSettings({ value, onChange, italian }: {
+export function ProjectTeamSettings({ value, onChange, italian }: {
   value: Settings; onChange: (v: Settings) => void; italian: boolean;
 }) {
-  const profiles = value.editorialProfiles ?? [];
+  const profiles = value.projectTeamProfiles ?? [];
   const tr = (en: string, it: string) => italian ? it : en;
-  const update = (index: number, patch: Partial<EditorialProfile>) =>
-    onChange({ ...value, editorialProfiles: profiles.map((p, i) => i === index ? { ...p, ...patch } : p) });
-  return <section className="ui-card panel"><h2>{tr('Editorial teams', 'Squadre editoriali')}</h2>
-    <p>{tr('Configure separate creators, reviewers and directors for each stage. Unconfigured stages use the default roles.', 'Configura creatori, revisori e direttori per fase. Le fasi non configurate usano i ruoli predefiniti.')}</p>
+  const update = (index: number, patch: Partial<ProjectTeamProfile>) =>
+    onChange({ ...value, projectTeamProfiles: profiles.map((p, i) => i === index ? { ...p, ...patch } : p) });
+  return <section className="ui-card panel"><h2>{tr('Project team assignments', 'Assegnazioni della squadra')}</h2>
+    <p>{tr('Assign contributors, reviewers and the project manager to each activity. The project manager decides whether work proceeds.', 'Assegna collaboratori, revisori e capo progetto a ogni attività. Il capo progetto decide se proseguire.')}</p>
     {profiles.map((p, i) => <div className="team-card" key={i}>
-      <label>{tr('Stage', 'Fase')}<select className="ui-input" value={p.kind} onChange={e => update(i, { kind: e.target.value as EditorialKind })}>
+      <label>{tr('Stage', 'Fase')}<select className="ui-input" value={p.kind} onChange={e => update(i, { kind: e.target.value as ProjectWorkKind })}>
         {kinds.filter(k => k === p.kind || !profiles.some(x => x.kind === k)).map(k => <option key={k}>{k}</option>)}</select></label>
-      {(['creatorRoleId', 'directorRoleId'] as const).map(field => <label key={field}>{field === 'creatorRoleId' ? tr('Creator', 'Creatore') : tr('Director', 'Direttore')}
+      {(['creatorRoleId', 'projectManagerRoleId'] as const).map(field => <label key={field}>{field === 'creatorRoleId' ? tr('Lead contributor', 'Responsabile del contributo') : tr('Project manager', 'Capo progetto')}
         <select className="ui-input" value={p[field]} onChange={e => update(i, { [field]: e.target.value })}>
           {value.roles.map(r => <option key={r.id} value={r.id}>{r.id} · {r.task}</option>)}</select></label>)}
       <label>{tr('Reviewer IDs, comma separated', 'ID revisori separati da virgola')}
@@ -59,13 +59,13 @@ export function EditorialSettings({ value, onChange, italian }: {
         if (key && key.length <= 80 && !Object.hasOwn(p.criteriaTargets ?? {}, key))
           update(i, { criteriaTargets: { ...p.criteriaTargets, [key]: 7 } });
       }}>{tr('Add criterion', 'Aggiungi criterio')}</Button>
-      <Button variant="ghost" size="sm" onClick={() => onChange({ ...value, editorialProfiles: profiles.filter((_, n) => n !== i) })}>{tr('Remove', 'Rimuovi')}</Button>
+      <Button variant="ghost" size="sm" onClick={() => onChange({ ...value, projectTeamProfiles: profiles.filter((_, n) => n !== i) })}>{tr('Remove', 'Rimuovi')}</Button>
     </div>)}
     <Button variant="secondary" disabled={!value.roles.length || profiles.length >= kinds.length} onClick={() => {
       const kind = kinds.find(k => !profiles.some(p => p.kind === k));
-      if (kind) onChange({ ...value, editorialProfiles: [...profiles, { kind, creatorRoleId: value.roles[0].id,
-        reviewerRoleIds: [value.roles.at(-1)!.id], directorRoleId: value.roles.at(-1)!.id, maxRounds: 2, minimumScore: 7 }] });
-    }}>{tr('Add editorial profile', 'Aggiungi profilo editoriale')}</Button>
+      if (kind) onChange({ ...value, projectTeamProfiles: [...profiles, { kind, creatorRoleId: value.roles[0].id,
+        reviewerRoleIds: [value.roles.at(-1)!.id], projectManagerRoleId: value.roles.find(r => r.id === 'project-manager')?.id ?? value.roles.at(-1)!.id, maxRounds: 2, minimumScore: 7 }] });
+    }}>{tr('Add team assignment', 'Aggiungi assegnazione')}</Button>
   </section>;
 }
 
@@ -78,18 +78,18 @@ function comparison(before: string, after: string) {
     ...b.slice(first, Math.min(b.length - last, first + 100)).map(x => '+ ' + x)].join('\n') || 'No changes';
 }
 
-export function EditorialWorkspace({ project, revision, italian, running, requestedRun, onApplied }: {
+export function ProjectWorkWorkspace({ project, revision, italian, running, requestedRun, onApplied }: {
   project: Project; revision: number; italian: boolean; running?: boolean; requestedRun?: string; onApplied: () => void;
 }) {
   const tr = (en: string, it: string) => italian ? it : en;
-  const [runs, setRuns] = useState<Stored<EditorialRun>[]>([]);
+  const [runs, setRuns] = useState<Stored<ProjectWorkRun>[]>([]);
   const [notes, setNotes] = useState<Decision[]>([]);
   const [selected, setSelected] = useState('');
   const [feature, setFeature] = useState('');
   const [query, setQuery] = useState('');
   const [context, setContext] = useState<{ estimatedTokens: number; truncated: boolean; files: { path: string }[] } | null>(null);
   const [hits, setHits] = useState<{ path: string; snippet: string }[]>([]);
-  const [plan, setPlan] = useState<{ kind: string; creator: string; reviewers: string[]; director: string; maxRounds: number; minimumScore: number; maximumCalls: number }[]>([]);
+  const [plan, setPlan] = useState<{ kind: string; creator: string; reviewers: string[]; projectManager: string; maxRounds: number; minimumScore: number; maximumCalls: number }[]>([]);
   const [topic, setTopic] = useState('');
   const [reason, setReason] = useState('');
   const [decision, setDecision] = useState('open');
@@ -102,12 +102,12 @@ export function EditorialWorkspace({ project, revision, italian, running, reques
   const [forkCandidate, setForkCandidate] = useState('');
   const base = '/projects/' + project.id;
   const reload = useCallback(async () => {
-    const [r, n] = await Promise.all([request<Stored<EditorialRun>[]>(base + '/editorial'), request<Decision[]>(base + '/decisions')]);
+    const [r, n] = await Promise.all([request<Stored<ProjectWorkRun>[]>(base + '/work'), request<Decision[]>(base + '/decisions')]);
     setRuns(r); setNotes(n);
   }, [base]);
   useEffect(() => { void reload().catch(e => setError(String(e.message ?? e))); }, [reload, revision]);
   useEffect(() => { if (requestedRun) { setSelected(requestedRun); void reload().catch(() => undefined); } }, [requestedRun, reload]);
-  useEffect(() => { void request<typeof plan>('/editorial/plan').then(setPlan).catch(() => undefined); }, []);
+  useEffect(() => { void request<typeof plan>('/work/plan').then(setPlan).catch(() => undefined); }, []);
   useEffect(() => {
     if (!running) return;
     const timer = window.setInterval(() => { void reload().catch(() => undefined); }, 7000);
@@ -120,14 +120,14 @@ export function EditorialWorkspace({ project, revision, italian, running, reques
     try { await action(); } catch (e) { setError(e instanceof Error ? e.message : 'Request failed'); }
     finally { setBusy(false); }
   };
-  const create = (kind: EditorialKind) => void perform(async () => {
-    const r = await request<Stored<EditorialRun>>(base + '/editorial', 'POST', { revision, kind, featureId: feature || null });
+  const create = (kind: ProjectWorkKind) => void perform(async () => {
+    const r = await request<Stored<ProjectWorkRun>>(base + '/work', 'POST', { revision, kind, featureId: feature || null });
     await reload(); setSelected(r.value.id);
   });
   const act = (action: 'step' | 'apply' | 'cancel') => {
     if (!run) return;
     void perform(async () => {
-      const r = await request<Stored<EditorialRun>>('/editorial/' + run.value.id + '/' + action, 'POST', { revision: run.revision });
+      const r = await request<Stored<ProjectWorkRun>>('/work/' + run.value.id + '/' + action, 'POST', { revision: run.revision });
       await reload(); setSelected(r.value.id); if (action === 'apply') onApplied();
     });
   };
@@ -136,7 +136,7 @@ export function EditorialWorkspace({ project, revision, italian, running, reques
     void perform(async () => {
       let r = run;
       while (['brainstorm', 'consult', 'create', 'review', 'decide'].includes(r.value.phase)) {
-        r = await request<Stored<EditorialRun>>('/editorial/' + r.value.id + '/step', 'POST', { revision: r.revision });
+        r = await request<Stored<ProjectWorkRun>>('/work/' + r.value.id + '/step', 'POST', { revision: r.revision });
         setRuns(old => old.map(x => x.value.id === r.value.id ? r : x));
       }
       await reload();
@@ -146,7 +146,7 @@ export function EditorialWorkspace({ project, revision, italian, running, reques
     if (!run || forkRound === null) return;
     void perform(async () => {
       JSON.parse(forkCandidate);
-      const r = await request<Stored<EditorialRun>>('/editorial/' + run.value.id + '/fork', 'POST',
+      const r = await request<Stored<ProjectWorkRun>>('/work/' + run.value.id + '/fork', 'POST',
         { revision: run.revision, round: forkRound, candidate: forkCandidate });
       await reload(); setSelected(r.value.id); setForkRound(null);
     });
@@ -154,7 +154,7 @@ export function EditorialWorkspace({ project, revision, italian, running, reques
   const resolveResearch = (approve: boolean) => {
     if (!run) return;
     void perform(async () => {
-      await request('/editorial/' + run.value.id + '/research/resolve', 'POST', {
+      await request('/work/' + run.value.id + '/research/resolve', 'POST', {
         revision: run.revision, approve, finding: approve ? researchFinding : null,
         sources: approve && researchSource ? [researchSource] : [], reason: researchReason
       });
@@ -162,11 +162,11 @@ export function EditorialWorkspace({ project, revision, italian, running, reques
     });
   };
   const pretty = (s: string) => { try { return JSON.stringify(JSON.parse(s), null, 2); } catch { return s; } };
-  return <section className="ui-card panel editorial-panel">
-    <h2>{tr('Editorial workspace', 'Redazione')}</h2>
+  return <section className="ui-card panel work-panel">
+    <h2>{tr('Project team workspace', 'Area squadra di progetto')}</h2>
     <p>{tr('Create, review and decide on a deliverable. Apply only after inspecting the candidate.', 'Crea, valuta e decidi sul risultato. Applica dopo aver esaminato la proposta.')}</p>
-    <details><summary>{tr('Editorial execution plan', 'Piano editoriale')}</summary>
-      {plan.map(p => <p key={p.kind}><strong>{p.kind}</strong> · {p.creator} → {p.reviewers.join(', ')} → {p.director} · {p.maxRounds} × · ≥ {p.minimumScore} · ≤ {p.maximumCalls} AI</p>)}
+    <details><summary>{tr('Team work plan', 'Piano della squadra')}</summary>
+      {plan.map(p => <p key={p.kind}><strong>{p.kind}</strong> · {p.creator} → {p.reviewers.join(', ')} → {p.projectManager} · {p.maxRounds} × · ≥ {p.minimumScore} · ≤ {p.maximumCalls} AI</p>)}
     </details>
     <div className="action-row"><label>{tr('Feature scope', 'Ambito funzionalità')}
       <select className="ui-input" value={feature} onChange={e => setFeature(e.target.value)}>
@@ -174,11 +174,11 @@ export function EditorialWorkspace({ project, revision, italian, running, reques
         {flatten(project.features).map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
       {available(project.stage).map(k => <Button variant="secondary" key={k} disabled={busy || (!!feature && (k === 'scaffold' || k === 'review' || project.stage === 'Draft'))}
         onClick={() => create(k)}>{tr('Start', 'Avvia')} {k}</Button>)}</div>
-    {runs.length > 0 && <label>{tr('Editorial runs', 'Esecuzioni editoriali')}<select className="ui-input" value={run?.value.id ?? ''} onChange={e => setSelected(e.target.value)}>
+    {runs.length > 0 && <label>{tr('Team work sessions', 'Sessioni della squadra')}<select className="ui-input" value={run?.value.id ?? ''} onChange={e => setSelected(e.target.value)}>
       {runs.map(r => <option key={r.value.id} value={r.value.id}>{r.value.kind} · {r.value.featureId ?? 'all'} · {r.value.phase} · {r.value.id.slice(0, 8)}</option>)}</select></label>}
     {run && <div className="team-card">
       <strong>{run.value.kind} · {run.value.phase} · {tr('round', 'ciclo')} {run.value.round}</strong>
-      <p>{run.value.lineup.creator.id} → {run.value.lineup.reviewers.map(r => r.id).join(', ')} → {run.value.lineup.director.id} · {run.value.calls} AI</p>
+      <p>{tr('Lead', 'Responsabile')} · {run.value.lineup.creator.id} · {tr('Reviewers', 'Revisori')} · {run.value.lineup.reviewers.map(r => r.id).join(', ')} · {tr('Project manager', 'Capo progetto')} · {run.value.lineup.projectManager.id} · {run.value.calls} AI</p>
       <div className="action-row">
         {['brainstorm', 'consult', 'create', 'review', 'decide'].includes(run.value.phase) && <>
           <Button disabled={busy} onClick={() => act('step')}>{tr('Next step', 'Prossimo passo')}</Button>
@@ -187,7 +187,7 @@ export function EditorialWorkspace({ project, revision, italian, running, reques
         {!['applied', 'cancelled'].includes(run.value.phase) && <Button variant="ghost" disabled={busy} onClick={() => act('cancel')}>{tr('Cancel run', 'Annulla esecuzione')}</Button>}
       </div>
       {run.value.phase === 'awaiting-research' && run.value.research?.at(-1) && <div className="job">
-        <h3>{tr('Director research request', 'Richiesta di ricerca del direttore')}</h3>
+        <h3>{tr('Project manager research request', 'Richiesta di ricerca del capo progetto')}</h3>
         <p>{run.value.research.at(-1)!.request.reason}</p>
         <SourceDiscovery key={run.value.id + ':' + run.value.research.length} projectId={project.id} italian={italian}
           initialQuery={run.value.research.at(-1)!.request.query} onSelect={setResearchSource}/>

@@ -11,6 +11,6 @@ sensitive files. Publishing requires reviewed green evidence and creates a new
 branch and optionally a pull request. Protected files and a changed source
 branch prevent publication.
 
-Feature dependencies must exist and be acyclic. Editorial autopilot processes
+Feature dependencies must exist and be acyclic. Project team autopilot processes
 tests and implementation in dependency order, then requests whole-project
 verification. Read-only contextual tools are available through MCP and the CLI.

@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Factory.Business;
 
-public sealed record ProjectFork(Guid ProjectId, Guid ParentId, long BaseRevision, SoftwareProject Base);
+public sealed record ProjectFork(Guid ProjectId, Guid ParentId, long BaseRevision, SoftwareProject Base, string Kind = "files");
 public sealed record MergeFile(string Path, string? Base, string? Ours, string? Theirs, string? Merged, bool Conflict);
 public sealed record ForkView(Guid Id, string Name, long Revision, long BaseRevision);
 public sealed record MergeResolution(string Path, string? Content);
@@ -33,7 +33,7 @@ public sealed class ProjectMerges(IDocumentStore store, FactoryService factory)
     public async Task<ForkView[]> Forks(Guid id, CancellationToken ct)
     {
         await factory.Project(id, ct);
-        var forks = (await store.List<ProjectFork>("project-fork", ct)).Select(x => x.Value).Where(x => x.ParentId == id);
+        var forks = (await store.List<ProjectFork>("project-fork", ct)).Select(x => x.Value).Where(x => x.ParentId == id && x.Kind == "files");
         var projects = (await factory.Projects(ct)).ToDictionary(p => p.Value.Id);
         return forks.Where(f => projects.ContainsKey(f.ProjectId))
             .Select(f => new ForkView(f.ProjectId, projects[f.ProjectId].Value.Name, projects[f.ProjectId].Revision, f.BaseRevision)).ToArray();
@@ -44,7 +44,7 @@ public sealed class ProjectMerges(IDocumentStore store, FactoryService factory)
     {
         var fork = (await store.Get<ProjectFork>("project-fork", sourceId.ToString(), ct))?.Value
             ?? throw new DomainException("The source is not a project fork.");
-        if (fork.ParentId != targetId) throw new DomainException("The fork belongs to a different project.");
+        if (fork.ParentId != targetId || fork.Kind != "files") throw new DomainException("The file fork belongs to a different project.");
         var target = await factory.Project(targetId, ct);
         var source = await factory.Project(sourceId, ct);
         if (source.Revision != sourceRevision) throw new ConcurrencyException();

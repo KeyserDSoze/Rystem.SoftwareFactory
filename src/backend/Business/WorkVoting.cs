@@ -2,11 +2,11 @@ using Factory.Domains;
 
 namespace Factory.Business;
 
-public static class EditorialVoting
+public static class WorkVoting
 {
     private static bool Valid(double n) => double.IsFinite(n) && n is >= 0 and <= 10;
 
-    public static void Validate(double? score, Dictionary<string, double>? criteria, EditorialLineup lineup)
+    public static void Validate(double? score, Dictionary<string, double>? criteria, WorkLineup lineup)
     {
         if (score.HasValue && !Valid(score.Value) || lineup.MinimumReviewerAverage.HasValue && !score.HasValue)
             throw new DomainException("A reviewer score between 0 and 10 is required.");
@@ -15,7 +15,7 @@ public static class EditorialVoting
                 throw new DomainException("Every configured criterion needs a score between 0 and 10.");
     }
 
-    public static bool Passes(EditorialReview[] reviews, EditorialLineup lineup)
+    public static bool Passes(WorkReview[] reviews, WorkLineup lineup)
     {
         if (lineup.MinimumReviewerAverage is double threshold)
         {

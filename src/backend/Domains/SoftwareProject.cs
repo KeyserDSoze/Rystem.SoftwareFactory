@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Factory.Domains;
@@ -228,17 +229,25 @@ public sealed record AiIntegration(string Id, string BaseUrl, string Model, stri
     string Provider = "openai-compatible", string? ApiVersion = null, int? MaxInputTokens = null,
     int? MaxOutputTokens = null, double? InputPricePerMillion = null, double? OutputPricePerMillion = null, int MaxRetries = 0, bool NativeTools = false);
 public sealed record RouteTarget(string IntegrationId);
-public sealed record RoleProfile(string Id, string Instructions, string Task, RouteTarget[]? Targets = null);
+public sealed record RoleProfile(string Id, string Instructions, string Task, RouteTarget[]? Targets = null,
+    bool IncludeInDefaultSquads = true);
 public sealed record SquadProfile(string Id, string Task, string[] RoleIds, int Rounds = 1);
-public sealed record EditorialProfile(string Kind, string CreatorRoleId, string[] ReviewerRoleIds,
-    string DirectorRoleId, int MaxRounds = 2, double MinimumScore = 7,
+public sealed record ProjectTeamProfile(string Kind, string CreatorRoleId, string[] ReviewerRoleIds,
+    string ProjectManagerRoleId, int MaxRounds = 2, double MinimumScore = 7,
     Dictionary<string, double>? CriteriaTargets = null, double? MinimumReviewerAverage = null, int MinimumReviewerVotes = 0,
-    string[]? ConsultantRoleIds = null, int MaxResearchRequests = 0);
+    string[]? ConsultantRoleIds = null, int MaxResearchRequests = 0)
+{
+    // Read older settings without emitting the retired field.
+    [JsonPropertyName("directorRoleId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LegacyManagerRoleId { get => null; init { if (value is not null) ProjectManagerRoleId = value; } }
+}
 public sealed record FactorySettings(
     string Language, AiIntegration[] Integrations,
     Dictionary<string, RouteTarget[]> Routes, RoleProfile[] Roles, SquadProfile[]? Squads = null,
-    string[]? CopilotDisabledTools = null, EditorialProfile[]? EditorialProfiles = null)
+    string[]? CopilotDisabledTools = null, ProjectTeamProfile[]? ProjectTeamProfiles = null)
 {
+    [JsonPropertyName("editorialProfiles"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProjectTeamProfile[]? LegacyTeamProfiles { get => null; init { if (value is not null) ProjectTeamProfiles = value; } }
     public static readonly string[] Tasks = ["brainstorm", "analysis", "test-design", "implementation", "review", "copilot"];
     public static FactorySettings Default() => new("en", [],
         Tasks.ToDictionary(t => t, _ => Array.Empty<RouteTarget>()),
@@ -246,7 +255,8 @@ public sealed record FactorySettings(
          new("functional-analyst", "Refine features into clear, testable requirements.", "analysis"),
          new("test-engineer", "Design tests before implementation.", "test-design"),
          new("developer", "Implement the approved design using DDD and TDD.", "implementation"),
-         new("reviewer", "Review behavior, safety and test coverage.", "review")]);
+         new("reviewer", "Review behavior, safety and test coverage.", "review"),
+         SoftwareTeamCatalog.Roles[0].Profile()]);
 
     public void Validate()
     {
@@ -282,10 +292,10 @@ public sealed record FactorySettings(
             squads.Select(s => s.Id).Distinct().Count() != squads.Length ||
             squads.Select(s => s.Task).Distinct().Count() != squads.Length)
             throw new DomainException("Squads require unique IDs and tasks, matching roles and one to three rounds.");
-        var profiles = EditorialProfiles ?? [];
+        var profiles = ProjectTeamProfiles ?? [];
         if (profiles.Length > 5 || profiles.Any(p => p is null ||
             !new[] { "design", "scaffold", "tests", "code", "review" }.Contains(p.Kind) ||
-            !Roles.Any(r => r.Id == p.CreatorRoleId) || !Roles.Any(r => r.Id == p.DirectorRoleId) ||
+            !Roles.Any(r => r.Id == p.CreatorRoleId) || !Roles.Any(r => r.Id == p.ProjectManagerRoleId) ||
             p.ReviewerRoleIds is null || p.ReviewerRoleIds.Length is < 1 or > 6 ||
             p.ReviewerRoleIds.Distinct().Count() != p.ReviewerRoleIds.Length ||
             p.ReviewerRoleIds.Any(id => !Roles.Any(r => r.Id == id)) ||
@@ -300,6 +310,6 @@ public sealed record FactorySettings(
             p.MaxResearchRequests is < 0 or > 3 ||
             p.MaxRounds is < 1 or > 5 || !double.IsFinite(p.MinimumScore) || p.MinimumScore is < 0 or > 10) ||
             profiles.Select(p => p.Kind).Distinct().Count() != profiles.Length)
-            throw new DomainException("Editorial profiles require valid roles, unique kinds, one to five rounds and a score from 0 to 10.");
+            throw new DomainException("ProjectWork profiles require valid roles, unique kinds, one to five rounds and a score from 0 to 10.");
     }
 }

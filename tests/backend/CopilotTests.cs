@@ -23,6 +23,19 @@ public sealed class CopilotTests
     }
 
     [Fact]
+    public async Task LegacyDisabledToolRemainsDisabled()
+    {
+        var store = new MemoryDocumentStore(); var ai = new ScriptedAi();
+        var factory = new FactoryService(store, ai, new Replicas());
+        var settings = await factory.Settings(default);
+        await factory.SaveSettings(settings.Value with { CopilotDisabledTools = ["editorial_runs"] }, settings.Revision, default);
+        var queue = new VerificationQueue(store, factory);
+        var copilot = new Copilot(store, factory, queue, new Autopilot(store, factory, queue), ai);
+        Assert.Contains("project_work_runs", (await copilot.Preferences(default)).Value.Disabled);
+        Assert.DoesNotContain(await copilot.ReadTools(default), t => t.Id == "project_work_runs");
+    }
+
+    [Fact]
     public async Task InteractiveCopilotUsesRoleTargetsAndRounds()
     {
         var store = new MemoryDocumentStore();

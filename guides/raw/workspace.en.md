@@ -28,13 +28,20 @@ Autopilot can pause for design and scaffold approval. Set the AI call and repair
 
 ![Copilot panel](../images/copilot-en.png)
 
-## Editorial workspace
+## Project team workspace
 
-Start a stage from the project workflow or select a feature in the editorial workspace. Run steps to review the candidate, findings and director decision. Apply a passing candidate when you are ready. The version history compares files and restores earlier revisions.
+Start an activity from the project workflow or select a feature. Inspect the
+candidate, reviewer findings and project manager decision. Apply a passing
+candidate when ready. The version history compares files and restores revisions.
 
-AI teams contains editorial profiles. Settings shows provider usage and optional model limits and prices. Context search and decision memory are available in the project workspace.
+In AI teams, add catalog roles and assign them to activities. The project
+manager decides whether work proceeds. Settings shows provider usage and
+optional model limits and prices. Context search and decision memory are
+available in the project workspace.
 
-![Editorial workspace](../images/editorial-en.png)
+![Software role catalog](../images/team-catalog-en.png)
+
+![Project team workspace](../images/work-en.png)
 
 ## Operating notes
 
@@ -57,6 +64,14 @@ flows. Unmapped flows are shown.
 
 See the repository's remote verification guide for installation and recovery.
 
+## Design forks
+
+Before scaffolding, open **Design forks and merge** to create an alternative.
+Preview it on the parent and select a version for each conflict. Applying the
+merge resets design approval. Dependencies and test flows are validated again.
+
+![Design merge preview](../images/design-merge-en.png)
+
 ## Project forks and review votes
 
 In a scaffolded project, expand **Project forks and merge** to create a branch
@@ -66,19 +81,19 @@ failing result before merging implementation files.
 
 ![Merge preview](../images/merge-en.png)
 
-Editorial profiles can also require reviewer scores and criterion thresholds.
-The director cannot approve a candidate that fails these thresholds. Native
+Project team profiles can also require reviewer scores and criterion thresholds.
+The project manager cannot approve a candidate that fails these thresholds. Native
 function calling can be enabled per AI integration when supported.
 
 ## Specialist consultations and research
 
-In AI teams, add consultant role IDs to an editorial profile and set the
-maximum research requests. The editorial run shows each consultant's advice.
-When the director requests evidence, review the public query before sending
+In AI teams, add consultant role IDs to a project team profile and set the
+maximum research requests. The work record shows each consultant's advice.
+When the project manager requests evidence, review the public query before sending
 it. Select a source, enter your finding and approve it with a reason, or
 decline the request. Resume Autopilot after resolving the request.
 
-![Director research request](../images/research-en.png)
+![Project manager research request](../images/research-en.png)
 
 Public search requires an optional server-side Brave Search key. Sources
 can also be entered manually. Search snippets require human verification.

@@ -22,6 +22,6 @@ Registered workers poll the API over HTTPS and receive a revision-bound
 archive and lease. The API validates the worker identity and archive digest
 when it receives structured results. See [remote verification](remote-verification.md).
 Feature dependencies are validated before design approval and drive the
-editorial Autopilot order. GitHub import and publication use a server-side
+project Autopilot order. GitHub import and publication use a server-side
 credential and preserve the source commit. See
 [repository workflow](repository-workflow.md).

@@ -28,13 +28,20 @@ L’autopilot può fermarsi per approvare disegno e struttura. Imposta i limiti 
 
 ![Pannello Copilot](../images/copilot-it.png)
 
-## Area di redazione
+## Area della squadra di progetto
 
-Avvia una fase dal flusso del progetto o seleziona una funzionalità nell’area editoriale. Esegui i passi per esaminare proposta, rilievi e decisione del direttore. Applica la proposta quando è pronta. La cronologia confronta file e ripristina revisioni precedenti.
+Avvia un’attività dal flusso del progetto o seleziona una funzionalità.
+Esamina proposta, rilievi dei revisori e decisione del capo progetto.
+Applica la proposta quando è pronta. La cronologia confronta file e ripristina revisioni.
 
-Squadre AI contiene i profili editoriali. Impostazioni mostra l’utilizzo dei provider e i limiti e prezzi configurabili. Ricerca e memoria delle decisioni sono disponibili nel progetto.
+In Squadre AI aggiungi i ruoli dal catalogo e assegnali alle attività.
+Il capo progetto decide se proseguire. Impostazioni mostra l’utilizzo dei
+provider e i limiti e prezzi configurabili. Ricerca e memoria delle decisioni
+sono disponibili nel progetto.
 
-![Area di redazione](../images/editorial-it.png)
+![Catalogo dei ruoli software](../images/team-catalog-it.png)
+
+![Area della squadra](../images/work-it.png)
 
 ## Note operative
 
@@ -57,6 +64,15 @@ associati sono segnalati.
 
 La guida alla verifica remota nel repository spiega installazione e recupero.
 
+## Rami del disegno
+
+Prima della struttura, apri **Rami e merge del disegno** per creare
+un’alternativa. Nel progetto principale esamina l’anteprima e scegli una
+versione per ogni conflitto. Il merge richiede una nuova approvazione e
+valida dipendenze e flussi di test.
+
+![Anteprima merge del disegno](../images/design-merge-it.png)
+
 ## Rami di progetto e voti
 
 Nel progetto con struttura pronta, espandi **Rami di progetto e merge** per
@@ -66,19 +82,19 @@ Unisci prima i test e verifica che falliscano prima di unire il codice.
 
 ![Anteprima merge](../images/merge-it.png)
 
-I profili editoriali possono richiedere punteggi dei revisori e soglie per
-criterio. Il direttore non può approvare una proposta che non supera le soglie.
+I profili della squadra possono richiedere punteggi dei revisori e soglie per
+criterio. Il capo progetto non può approvare una proposta che non supera le soglie.
 Le chiamate native agli strumenti si abilitano per le integrazioni AI compatibili.
 
 ## Consulenti e ricerca
 
-In Squadre AI aggiungi gli ID dei consulenti al profilo editoriale e imposta
-il numero massimo di richieste di ricerca. La redazione mostra i pareri.
-Quando il direttore chiede evidenze, controlla la query pubblica prima di
+In Squadre AI aggiungi gli ID dei consulenti al profilo della squadra e imposta
+il numero massimo di richieste di ricerca. Il registro delle attività mostra i pareri.
+Quando il capo progetto chiede evidenze, controlla la query pubblica prima di
 inviarla. Seleziona una fonte, scrivi la conclusione e approvala con un
 motivo, oppure rifiuta la richiesta. Poi riprendi l'autopilot.
 
-![Richiesta di ricerca del direttore](../images/research-it.png)
+![Richiesta di ricerca del capo progetto](../images/research-it.png)
 
 La ricerca pubblica richiede una chiave Brave Search opzionale sul server.
 Puoi inserire fonti manualmente. Verifica gli estratti prima di approvarli.
