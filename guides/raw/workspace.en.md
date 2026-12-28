@@ -135,3 +135,12 @@ return to Settings and refresh the status. Disconnect removes the local OAuth
 credentials. Static server tokens may still be configured as a fallback.
 
 ![OAuth connections](../images/oauth-en.png)
+
+## Copilot squad streaming
+
+For a Copilot squad, enable native tools and streaming on the final role's
+first AI target. Earlier roles prepare internal advice in order. Streaming
+begins when they finish. These extra calls may incur provider costs.
+Proposals still require your approval.
+
+![Copilot streaming](../images/copilot-squad-en.png)

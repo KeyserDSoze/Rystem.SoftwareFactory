@@ -137,3 +137,12 @@ Al termine torna alle Impostazioni e aggiorna lo stato. Disconnetti rimuove
 le credenziali OAuth locali. I token statici del server possono restare configurati.
 
 ![Connessioni OAuth](../images/oauth-it.png)
+
+## Streaming delle squadre Copilot
+
+Per una squadra Copilot abilita strumenti nativi e streaming sul primo
+modello del ruolo finale. I ruoli precedenti preparano in ordine i suggerimenti
+interni. Lo streaming inizia quando hanno terminato. Le chiamate aggiuntive
+possono comportare costi. Le proposte richiedono ancora la tua approvazione.
+
+![Streaming Copilot](../images/copilot-squad-it.png)

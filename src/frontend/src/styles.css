@@ -123,6 +123,7 @@ fieldset { border: 1px solid var(--border); border-radius: 9px; padding: 10px 12
 legend { font-size: 13px; font-weight: 650; }
 .checks { display: flex; flex-wrap: wrap; gap: 12px; }
 .checks label { display: flex; align-items: center; }
+.check-label { display: flex; align-items: center; gap: 8px; }
 input[type=checkbox] { accent-color: var(--primary); }
 .alert { border: 1px solid #c8c0ff; background: #efedff; padding: 12px; border-radius: 9px; margin-bottom: 16px; font-size: 14px; }
 .alert.error { border-color: #f5bcc5; background: #fff0f2; color: #942638; }
