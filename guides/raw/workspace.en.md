@@ -24,6 +24,8 @@ Open Copilot from the header to ask about the current page or selected project. 
 
 Autopilot can pause for design and scaffold approval. Set the AI call and repair limits before starting it.
 
+Copilot starts with tools for the current page. It can discover other enabled tools for the selected context. Proposals still require your approval.
+
 ![AI teams](../images/teams-en.png)
 
 ![Copilot panel](../images/copilot-en.png)

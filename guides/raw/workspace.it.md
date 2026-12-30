@@ -24,6 +24,8 @@ Apri Copilot dalla barra superiore per chiedere informazioni sulla pagina o sul 
 
 L’autopilot può fermarsi per approvare disegno e struttura. Imposta i limiti delle chiamate AI e delle correzioni prima di avviarlo.
 
+Copilot parte dagli strumenti della pagina corrente. Può scoprire altri strumenti abilitati per il contesto selezionato. Le proposte richiedono sempre la tua approvazione.
+
 ![Squadre AI](../images/teams-it.png)
 
 ![Pannello Copilot](../images/copilot-it.png)

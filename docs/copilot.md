@@ -78,3 +78,15 @@ draft is an additional provider call and may incur costs. Context and draft
 sizes are bounded. A failed draft or stream leaves the turn unsaved. Streaming
 uses the final role's first target without fallback. Use the standard reply
 mode when the final integration cannot stream.
+
+## Contextual discovery
+
+Each turn starts with the current page's tools and the global project and
+suite lists. The model can call `tools_of` with a page or subject in English
+or Italian. The next call receives up to twelve matching definitions.
+Discovery uses only tools allowed by the selected context and tool settings.
+It does not persist across turns. JSON, native and streamed replies use the
+same directory. The six-round limit and proposal approval still apply.
+
+The [page comparison](copilot-pages.md) lists the reference screens and their
+Factory equivalents or remaining gaps.

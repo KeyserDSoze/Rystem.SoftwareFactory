@@ -1,0 +1,36 @@
+# Copilot page comparison
+
+The reference is [GhostWriter's page registry](https://github.com/KeyserDSoze/GhostWriterFramework/blob/b05d1356913ac2e94ec1248f3cc9df881c716ef9/src/narrarium-site/src/assistant/pages/registry.ts).
+Factory adapts the book workflow to software. A mapping below identifies the
+closest current context. It does not certify equivalent state readers or
+editing tools for each reference page.
+
+| Reference page | Factory context | Remaining difference |
+| --- | --- | --- |
+| readers | Project design | Stakeholder and user persona editor |
+| ghostwriters | Teams | Role instructions and model targets |
+| director | Project team | Project manager decisions and acceptance |
+| evaluation-style | Teams / project team | Review criteria configuration |
+| autopilot-settings | Project | Session limits and options |
+| canon | Project | Domain features and artifacts |
+| chapter | Project | Feature work and artifact proposals |
+| environments | Project | Design, scaffold and work runs |
+| assets | Project | File search and read |
+| provocateurs, guardians | Teams | Role configuration |
+| squads | Teams | Task squad configuration |
+| brainstormer | Project team | Brainstorm roles and runs |
+| researchers | Project | Research notes and sources |
+| auditors, audit | Quality | Verification results |
+| autopilot | Project | Autopilot status |
+| research | Project | Research notes |
+| app-state | Settings | Routing and team settings |
+| team-hub | Teams | Role and squad plans |
+| annotations | No dedicated page | Review comments on artifacts |
+| book-settings | Project | Project platforms and brief |
+| network | Project | Feature dependencies and flows |
+| saga | Suites | Suite and project lists |
+
+Factory has six Copilot page contracts. Contextual tools are defined in
+`CopilotPages.cs` and filtered by `CopilotToolDirectory.cs`. Project tools
+require a selected project. Settings tools are restricted to settings and
+teams. A page may need a selected project before its tools are available.

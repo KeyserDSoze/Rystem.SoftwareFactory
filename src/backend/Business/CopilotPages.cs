@@ -11,7 +11,8 @@ public static class CopilotPages
         new("projects", ["list_projects", "list_suites"], ["Summarize my projects", "Which projects need attention?"],
             ["Riassumi i miei progetti", "Quali progetti richiedono attenzione?"]),
         new("project", ["project_summary", "feature_plan", "project_flows", "search_project", "read_artifact", "propose_feature",
-            "propose_design", "propose_artifacts", "autopilot_status", "research_notes", "semantic_search", "project_team_plan", "project_versions", "propose_platforms"],
+            "propose_design", "propose_artifacts", "autopilot_status", "research_notes", "semantic_search", "project_team_plan", "project_versions", "propose_platforms",
+            "list_files", "feature_details", "compare_version", "decision_memory", "project_work_runs", "context_budget", "propose_approval"],
             ["Explain the feature dependencies", "Propose a change to this design"],
             ["Spiega le dipendenze delle funzionalità", "Proponi una modifica al disegno"]),
         new("suites", ["list_suites", "list_projects"], ["Summarize the software suites", "List related projects"],
@@ -27,4 +28,6 @@ public static class CopilotPages
 
     public static CopilotPage Get(string id) => Pages.FirstOrDefault(p => p.Id == id)
         ?? throw new DomainException("Unknown Copilot page.");
+
+    public static IReadOnlyList<CopilotPage> All => Pages;
 }
