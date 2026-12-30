@@ -192,7 +192,7 @@ api.MapGet("/projects/{id:guid}/autopilot", async (Guid id, Autopilot pilot, Can
     return session is null ? Results.NoContent() : Results.Ok(session.Value);
 });
 api.MapPost("/projects/{id:guid}/autopilot/start", (Guid id, AutopilotStart r, Autopilot pilot, CancellationToken ct) =>
-    pilot.Start(id, r.MaxRepairs, ct, r.MaxAiCalls, r.AutoApproveDesign, r.AutoApproveScaffold, r.UseTeamWorkflow, r.AutoApplyTeamWork));
+    pilot.Start(id, r.MaxRepairs, ct, r.MaxAiCalls, r.AutoApproveDesign, r.AutoApproveScaffold, r.UseTeamWorkflow, r.AutoApplyTeamWork, r.ChoiceMode));
 api.MapGet("/projects/{id:guid}/autopilot/plan", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Plan(id, ct));
 api.MapPost("/projects/{id:guid}/autopilot/stop", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Stop(id, ct));
 api.MapPost("/projects/{id:guid}/autopilot/resume", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Resume(id, ct));
@@ -221,7 +221,7 @@ api.MapGet("/work/{id:guid}/budget", async (Guid id, ProjectWorkflow work, IDocu
 api.MapGet("/projects/{id:guid}/work", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Runs(id, ct));
 api.MapGet("/work/plan", (ProjectWorkflow e, CancellationToken ct) => e.Plan(ct));
 api.MapPost("/projects/{id:guid}/work", (Guid id, ProjectWorkStart r, ProjectWorkflow e, CancellationToken ct) =>
-    e.Start(id, r.Revision, r.Kind, r.FeatureId, ct));
+    e.Start(id, r.Revision, r.Kind, r.FeatureId, ct, choiceMode: r.ChoiceMode));
 api.MapGet("/work/{id:guid}", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Get(id, ct));
 api.MapPost("/work/{id:guid}/step", (Guid id, RevisionRequest r, ProjectWorkflow e, CancellationToken ct) => e.Step(id, r.Revision, ct));
 api.MapPost("/work/{id:guid}/apply", async (Guid id, RevisionRequest r, ProjectWorkflow e, Autopilot p, CancellationToken ct) =>
@@ -247,6 +247,13 @@ api.MapPost("/work/{id:guid}/ideas/select", async (Guid id, IdeaSelectionRequest
         throw new DomainException("Pause autopilot before selecting ideas.");
     return await e.SelectIdeas(id, r.Revision, r.Indexes, ct);
 });
+api.MapPost("/work/{id:guid}/choices/resolve", async (Guid id, ProjectChoicesRequest r, ProjectWorkflow e, Autopilot p, CancellationToken ct) =>
+{
+    var run = await e.Get(id, ct);
+    if ((await p.Get(run.Value.ProjectId, ct))?.Value.Status == "running")
+        throw new DomainException("Pause autopilot before resolving project choices.");
+    return await e.ResolveChoices(id, r.Revision, r.Selections, ct);
+});
 api.MapPost("/work/{id:guid}/research/resolve", async (Guid id, ResolveResearchRequest r, ProjectWorkflow e, Autopilot p, CancellationToken ct) =>
 {
     var run = await e.Get(id, ct);
@@ -258,7 +265,7 @@ api.MapPost("/work/{id:guid}/research/resolve", async (Guid id, ResolveResearchR
 api.MapGet("/projects/{id:guid}/editorial", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Runs(id, ct));
 api.MapGet("/editorial/plan", (ProjectWorkflow e, CancellationToken ct) => e.Plan(ct));
 api.MapPost("/projects/{id:guid}/editorial", (Guid id, ProjectWorkStart r, ProjectWorkflow e, CancellationToken ct) =>
-    e.Start(id, r.Revision, r.Kind, r.FeatureId, ct));
+    e.Start(id, r.Revision, r.Kind, r.FeatureId, ct, choiceMode: r.ChoiceMode));
 api.MapGet("/editorial/{id:guid}", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Get(id, ct));
 api.MapPost("/editorial/{id:guid}/step", (Guid id, RevisionRequest r, ProjectWorkflow e, CancellationToken ct) => e.Step(id, r.Revision, ct));
 api.MapPost("/editorial/{id:guid}/apply", async (Guid id, RevisionRequest r, ProjectWorkflow e, Autopilot p, CancellationToken ct) =>
@@ -472,14 +479,15 @@ public sealed record ClaimRequest(string[]? Capabilities);
 public sealed record CompletionRequest(Guid Lease, bool ExpectedFailure, bool Passed, string Summary, bool InfrastructureError = false);
 
 public sealed record AutopilotStart(int MaxRepairs, int MaxAiCalls = 100, bool AutoApproveDesign = true, bool AutoApproveScaffold = true,
-    bool UseTeamWorkflow = true, bool AutoApplyTeamWork = true)
+    bool UseTeamWorkflow = true, bool AutoApplyTeamWork = true, string ChoiceMode = "off")
 {
     [JsonPropertyName("useEditorial"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? LegacyUse { get => null; init { if (value.HasValue) UseTeamWorkflow = value.Value; } }
     [JsonPropertyName("autoApplyEditorial"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? LegacyApply { get => null; init { if (value.HasValue) AutoApplyTeamWork = value.Value; } }
 }
-public sealed record ProjectWorkStart(long Revision, string Kind, string? FeatureId);
+public sealed record ProjectWorkStart(long Revision, string Kind, string? FeatureId, string ChoiceMode = "off");
+public sealed record ProjectChoicesRequest(long Revision, ProjectChoiceSelection[] Selections);
 public sealed record ProjectWorkFork(long Revision, int Round, string? Candidate);
 public sealed record DecisionRequest(string Topic, string Decision, string Reason);
 

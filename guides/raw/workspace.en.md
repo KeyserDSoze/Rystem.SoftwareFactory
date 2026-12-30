@@ -158,3 +158,9 @@ The history shows the integration, configured model and provider of the successf
 In Research and sources, enter a public HTTPS URL and select Read URL, or choose Read page on a search result. The server must allow the host. Review the preview and select Use page text to copy it into the evidence field. Approval remains a separate step.
 
 ![Source preview](../images/research-page-en.png)
+
+## Before applying a project choice
+
+Enable User choices → Before applying when starting Autopilot. If the project manager asks a question, answer it in the team workspace and resume. Choosing another option requests a new candidate and review.
+
+![Project choices](../images/project-choices-en.png)

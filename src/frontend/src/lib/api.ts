@@ -36,10 +36,12 @@ export type ProjectWorkRun = { id: string; projectId: string; baseRevision: numb
   consultations?: { roleId: string; round: number; text: string }[] | null;
   research?: { request: { query: string; reason: string }; noteId: string | null; outcome: string }[] | null;
   versions: { round: number; candidate: string; reviews: { roleId: string; score?: number | null; criteria?: Record<string, number> | null; findings: { severity: string; evidence: string; recommendation: string }[] }[];
-    decision: { verdict: string; score: number; reason: string; actions: { finding: number; decision: string; reason: string; fix: string }[] } | null;
+    decision: { verdict: string; score: number; reason: string; actions: { finding: number; decision: string; reason: string; fix: string }[];
+      choices?: { question: string; alternatives: string[]; recommended: number }[] | null } | null;
     acceptanceReviews?: { roleId: string; score?: number | null; criteria?: Record<string, number> | null; findings: unknown[] }[] | null;
     acceptanceDecision?: { verdict: string; score: number; reason: string } | null }[];
-  acceptance?: { reviewers: { id: string }[]; projectManager: { id: string }; maxRounds: number } | null; budget?: WorkBudget | null };
+  acceptance?: { reviewers: { id: string }[]; projectManager: { id: string }; maxRounds: number } | null; budget?: WorkBudget | null;
+  choiceMode?: string; choiceAnswers?: { round: number; question: string; answer: string; recommended: boolean }[] | null };
 export type Decision = { id: string; topic: string; decision: string; reason: string; at: string; runId: string | null };
 export type Autopilot = { projectId: string; status: string; repairs: number; maxRepairs: number; message: string | null;
   maxAiCalls: number; autoApproveDesign: boolean; autoApproveScaffold: boolean; useTeamWorkflow?: boolean; autoApplyTeamWork?: boolean };

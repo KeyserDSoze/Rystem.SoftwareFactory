@@ -9,8 +9,12 @@ public sealed record WorkReview(string RoleId, WorkFinding[] Findings, double? S
     Dictionary<string, double>? Criteria = null);
 public sealed record WorkAction(int Finding, string Decision, string Reason, string Fix);
 public sealed record ManagerResearch(string Query, string Reason);
+public sealed record ProjectChoice(string Question, string[] Alternatives, int Recommended);
+public sealed record ProjectChoiceSelection(int Question, int? Alternative, string? Custom);
+public sealed record ProjectChoiceAnswer(int Round, string Question, string Answer, bool Recommended);
 public sealed record ResearchExchange(ManagerResearch Request, Guid? NoteId, string Outcome, string? DecisionReason = null);
-public sealed record WorkDecision(string Verdict, double Score, string Reason, WorkAction[] Actions, ManagerResearch? Research = null);
+public sealed record WorkDecision(string Verdict, double Score, string Reason, WorkAction[] Actions,
+    ManagerResearch? Research = null, ProjectChoice[]? Choices = null);
 public sealed record WorkVersion(int Round, string Candidate, WorkReview[] Reviews, WorkDecision? Decision,
     WorkReview[]? AcceptanceReviews = null, WorkDecision? AcceptanceDecision = null);
 public sealed record WorkContribution(string RoleId, int Round, string Text);
@@ -32,7 +36,8 @@ public sealed record ProjectWorkRun(Guid Id, Guid ProjectId, long BaseRevision, 
     int Calls, DateTimeOffset CreatedAt, RoleProfile[] BrainstormRoles, WorkContribution[] Ideas,
     long? AppliedRevision = null, string? Message = null, Guid? ParentRunId = null, int? ParentRound = null,
     DateTimeOffset? PilotStartedAt = null, WorkContribution[]? Consultations = null, ResearchExchange[]? Research = null,
-    WorkAcceptance? Acceptance = null, ProjectWorkBudget? Budget = null, int AcceptanceAttempts = 0, int AcceptanceReviewerIndex = 0, int[]? SelectedIdeaIndexes = null);
+    WorkAcceptance? Acceptance = null, ProjectWorkBudget? Budget = null, int AcceptanceAttempts = 0, int AcceptanceReviewerIndex = 0, int[]? SelectedIdeaIndexes = null,
+    string ChoiceMode = "off", ProjectChoiceAnswer[]? ChoiceAnswers = null, bool ChoiceExtraRoundUsed = false);
 public sealed record ProjectDecision(Guid Id, Guid ProjectId, string Topic, string Decision, string Reason,
     DateTimeOffset At, Guid? RunId = null);
 public sealed record ContextFile(string Path, string Content, bool Truncated, int Offset = 0);
@@ -144,8 +149,9 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         }).ToArray();
     }
     public async Task<Stored<ProjectWorkRun>> Start(Guid projectId, long revision, string kind, string? featureId, CancellationToken ct,
-        DateTimeOffset? pilotStartedAt = null)
+        DateTimeOffset? pilotStartedAt = null, string choiceMode = "off")
     {
+        if (choiceMode is not ("off" or "before-apply")) throw new DomainException("Invalid project choice mode.");
         var project = await factory.Project(projectId, ct);
         if (project.Revision != revision) throw new ConcurrencyException();
         CheckStage(project.Value, kind, featureId);
@@ -169,7 +175,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         }
         var run = new ProjectWorkRun(Guid.NewGuid(), projectId, revision, kind, featureId, lineup,
             brainstorm.Length > 0 ? "brainstorm" : (lineup.Consultants?.Length ?? 0) > 0 ? "consult" : "create", 1, 0, [], 0, DateTimeOffset.UtcNow, brainstorm, [], PilotStartedAt: pilotStartedAt,
-            Acceptance: acceptance, Budget: preset?.Budget);
+            Acceptance: acceptance, Budget: preset?.Budget, ChoiceMode: choiceMode);
         return new(run, await store.Save("editorial-run", run.Id.ToString(), run, 0, ct));
     }
     private async Task<(WorkLease Lease, long Revision)> Acquire(Guid id, CancellationToken ct)
@@ -276,6 +282,21 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             throw new DomainException("Accepted major findings require revision.");
     }
 
+    private static void ValidateChoices(ProjectChoice[]? choices)
+    {
+        if (choices is null) return;
+        if (choices.Length > 5 || choices.Any(c => c is null || string.IsNullOrWhiteSpace(c.Question) ||
+            c.Question.Length > 500 || c.Alternatives is null || c.Alternatives.Length is < 2 or > 4 ||
+            c.Alternatives.Any(a => string.IsNullOrWhiteSpace(a) || a.Length > 500) ||
+            c.Alternatives.Distinct(StringComparer.OrdinalIgnoreCase).Count() != c.Alternatives.Length ||
+            c.Recommended < 0 || c.Recommended >= c.Alternatives.Length) ||
+            choices.Select(c => c.Question.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != choices.Length)
+            throw new DomainException("Invalid project choices. Retry the decision.");
+    }
+
+    private static string ApprovalPhase(ProjectWorkRun run, WorkDecision? decision) =>
+        run.ChoiceMode == "before-apply" && decision?.Choices is { Length: > 0 } ? "awaiting-choice" : "awaiting-approval";
+
     public async Task<Stored<ProjectWorkRun>> Step(Guid id, long revision, CancellationToken ct)
     {
         var lease = await Acquire(id, ct);
@@ -330,8 +351,9 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                     _ => "{\"review\":\"Markdown review of evidence, risks and coverage\"}"
                 };
                 var response = await Call(r.Lineup.Creator, "Create the " + r.Kind + " deliverable. Return only JSON matching " + shape +
+                    (r.ChoiceAnswers is { Length: > 0 } ? " Respect the recorded user choices when revising the candidate." : "") +
                     (r.FeatureId is null ? "" : " Work only on feature " + r.FeatureId + ". For design return exactly that feature. For tests include its flow IDs and relevant cross-feature flows. Preserve previous work when replacing a file."),
-                    new { context, featureId = r.FeatureId, ideas = r.SelectedIdeaIndexes is null ? r.Ideas : r.SelectedIdeaIndexes.Select(i => r.Ideas[i]).ToArray(), consultations = r.Consultations, research = researchEvidence, previous = last?.Candidate, decision = last?.Decision, acceptanceDecision = last?.AcceptanceDecision,
+                    new { context, featureId = r.FeatureId, ideas = r.SelectedIdeaIndexes is null ? r.Ideas : r.SelectedIdeaIndexes.Select(i => r.Ideas[i]).ToArray(), consultations = r.Consultations, research = researchEvidence, choices = r.ChoiceAnswers, previous = last?.Candidate, decision = last?.Decision, acceptanceDecision = last?.AcceptanceDecision,
                         acceptanceReviews = last?.AcceptanceReviews,
                         scaffold = r.Kind == "scaffold" ? Scaffold.Generate(p).Select(a => new { a.Path, content = Clip(a.Content, 300) }) : null }, ct);
                 var candidate = NormalizeCandidate(p, r, response);
@@ -352,8 +374,9 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                     ? " Score from 0 to 10. Include exactly these criterion keys: " + Encode(rubric.Keys) + "." : "";
                 var response = await Call(role, "Independently review the candidate for " + r.Kind +
                     ". Return only {\"findings\":[{\"severity\":\"critical|major|minor\",\"evidence\":\"specific evidence\",\"recommendation\":\"concrete fix\"}]" +
-                    scoreShape + ". An empty findings list means no findings." + scoring,
-                    new { context, candidate = last.Candidate, featureId = r.FeatureId }, ct);
+                    scoreShape + ". An empty findings list means no findings." + scoring +
+                    (r.ChoiceAnswers is { Length: > 0 } ? " Check that the candidate respects the recorded user choices." : ""),
+                    new { context, candidate = last.Candidate, featureId = r.FeatureId, choices = r.ChoiceAnswers }, ct);
                 var assessment = Parse<FindingsPayload>(response);
                 WorkVoting.Validate(assessment.Score, assessment.Criteria, voting);
                 var findings = assessment.Findings;
@@ -392,7 +415,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 bool approved = decision.Verdict == "approve" && decision.Score >= voting.MinimumScore && WorkVoting.Passes(reviews, voting);
                 int attempts = r.AcceptanceAttempts + 1;
                 bool exhausted = attempts >= voting.MaxRounds || r.Round >= r.Lineup.MaxRounds;
-                next = r with { Phase = approved ? "awaiting-approval" : exhausted ? "exhausted" : "create",
+                next = r with { Phase = approved ? ApprovalPhase(r, last.Decision) : exhausted ? "exhausted" : "create",
                     Round = approved || exhausted ? r.Round : r.Round + 1, AcceptanceAttempts = attempts,
                     Versions = [.. versions], Calls = r.Calls + 1 };
             }
@@ -405,13 +428,20 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 var researchInstruction = canResearch
                     ? " You may request factual research by including research:{query,reason}. Use a short public query without project secrets and a reason. Set verdict to revise when requesting research. The user must approve external search."
                     : " Do not request further research.";
+                var choiceInstruction = r.ChoiceMode == "before-apply"
+                    ? " When approval involves a material choice for the user, include choices as an array of " +
+                      "{question, alternatives, recommended}. Give 2 to 4 distinct alternatives and the zero-based recommended index. " +
+                      "Ask at most 5 questions. Respect recorded user choices and do not ask them again. " +
+                      "Omit choices when no user decision is needed."
+                    : "";
                 var response = await Call(r.Lineup.ProjectManager, "Decide on the candidate and independent findings. Return only " +
                     "{\"verdict\":\"approve|revise\",\"score\":0,\"reason\":\"why\",\"actions\":[{\"finding\":0,\"decision\":\"accept|reject\",\"reason\":\"why\",\"fix\":\"specific fix or empty\"}]}. " +
-                    "Number findings from zero in review order and address every finding." + researchInstruction,
+                    "Number findings from zero in review order and address every finding." + researchInstruction + choiceInstruction,
                     new { context, candidate = last.Candidate, reviews = last.Reviews, consultations = r.Consultations,
-                        research = requests, researchEvidence, minimumScore = r.Lineup.MinimumScore }, ct);
+                        research = requests, researchEvidence, choices = r.ChoiceAnswers, minimumScore = r.Lineup.MinimumScore }, ct);
                 var decision = Parse<WorkDecision>(response);
                 ValidateDecision(decision, last.Reviews);
+                if (r.ChoiceMode == "before-apply") ValidateChoices(decision.Choices);
                 versions[^1] = last with { Decision = decision };
                 if (decision.Research is { } research)
                 {
@@ -426,7 +456,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 {
                     var approved = decision.Verdict == "approve" && decision.Score >= r.Lineup.MinimumScore &&
                         WorkVoting.Passes(last.Reviews, r.Lineup);
-                    next = r with { Phase = approved ? r.Acceptance is null ? "awaiting-approval" :
+                    next = r with { Phase = approved ? r.Acceptance is null ? ApprovalPhase(r, decision) :
                             r.Acceptance.Reviewers.Length == 0 ? "acceptance-decide" : "acceptance-review" :
                             r.Round >= r.Lineup.MaxRounds ? "exhausted" : "create",
                         AcceptanceReviewerIndex = 0,
@@ -434,6 +464,51 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                         Versions = [.. versions], Calls = r.Calls + 1 };
                 }
             }
+            return new(next, await store.Save("editorial-run", id.ToString(), next, revision, ct));
+        }
+        finally { await Release(id, lease); }
+    }
+
+    public async Task<Stored<ProjectWorkRun>> ResolveChoices(Guid id, long revision,
+        ProjectChoiceSelection[] selections, CancellationToken ct)
+    {
+        var lease = await Acquire(id, ct);
+        try
+        {
+            var item = await Get(id, ct); var r = item.Value;
+            if (item.Revision != revision) throw new ConcurrencyException();
+            var choices = r.Versions.LastOrDefault()?.Decision?.Choices;
+            if (r.Phase != "awaiting-choice" || choices is not { Length: > 0 })
+                throw new DomainException("No project choices are awaiting a response.");
+            ValidateChoices(choices);
+            if (selections is null || selections.Length != choices.Length ||
+                selections.Any(s => s is null || s.Question < 0 || s.Question >= choices.Length) ||
+                selections.Select(s => s.Question).Distinct().Count() != choices.Length)
+                throw new DomainException("Answer every project choice once.");
+            var answers = new List<ProjectChoiceAnswer>();
+            foreach (var selection in selections.OrderBy(s => s.Question))
+            {
+                var choice = choices[selection.Question];
+                if (selection.Alternative is int index)
+                {
+                    if (index < 0 || index >= choice.Alternatives.Length || !string.IsNullOrWhiteSpace(selection.Custom))
+                        throw new DomainException("Invalid project choice alternative.");
+                    answers.Add(new(r.Round, choice.Question, choice.Alternatives[index], index == choice.Recommended));
+                }
+                else
+                {
+                    var custom = selection.Custom?.Trim();
+                    if (string.IsNullOrEmpty(custom) || custom.Length > 1000)
+                        throw new DomainException("Provide a bounded custom answer.");
+                    answers.Add(new(r.Round, choice.Question, custom, custom == choice.Alternatives[choice.Recommended].Trim()));
+                }
+            }
+            bool revise = answers.Any(a => !a.Recommended);
+            bool extra = revise && r.Round >= r.Lineup.MaxRounds;
+            var next = r with { ChoiceAnswers = [.. r.ChoiceAnswers ?? [], .. answers],
+                Phase = !revise ? "awaiting-approval" : extra && r.ChoiceExtraRoundUsed ? "exhausted" : "create",
+                Round = revise && !(extra && r.ChoiceExtraRoundUsed) ? r.Round + 1 : r.Round,
+                ChoiceExtraRoundUsed = r.ChoiceExtraRoundUsed || extra };
             return new(next, await store.Save("editorial-run", id.ToString(), next, revision, ct));
         }
         finally { await Release(id, lease); }
@@ -528,7 +603,8 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         _ = Materialize(project.Value, r, text);
         var fork = r with { Id = Guid.NewGuid(), Phase = "review", Round = 1, ReviewerIndex = 0,
             Versions = [new(1, text, [], null)], Calls = 0, CreatedAt = DateTimeOffset.UtcNow,
-            AppliedRevision = null, Message = null, Consultations = null, Research = null, AcceptanceAttempts = 0, AcceptanceReviewerIndex = 0, ParentRunId = r.Id, ParentRound = round, PilotStartedAt = null };
+            AppliedRevision = null, Message = null, Consultations = null, Research = null, AcceptanceAttempts = 0, AcceptanceReviewerIndex = 0,
+            ChoiceAnswers = null, ChoiceExtraRoundUsed = false, ParentRunId = r.Id, ParentRound = round, PilotStartedAt = null };
         return new(fork, await store.Save("editorial-run", fork.Id.ToString(), fork, 0, ct));
     }
 

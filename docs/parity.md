@@ -9,7 +9,7 @@ full equivalence with every reference handler or real provider.
 | Area | Factory coverage | Evidence | Remaining work or boundary |
 | --- | --- | --- | --- |
 | Brainstorming | Roles, alternatives, selection before creation and forks | [Acceptance tests](../tests/backend/AcceptanceBudgetTests.cs), [work tests](../tests/backend/ProjectWorkTests.cs) | Compare remaining reference modes individually. |
-| Autopilot and team | Design, scaffold, tests, code, review, gates, role routing, voting and independent acceptance | [Workflow tests](../tests/backend/FactoryWorkflowTests.cs), [team tests](../tests/backend/ProjectWorkTests.cs), [presets](../tests/backend/ProjectTeamPresetTests.cs) | End-to-end operation depends on configured AI and a trusted verification worker. |
+| Autopilot and team | Design, scaffold, tests, code, review, gates, role routing, voting, independent acceptance and optional before-apply choices | [Workflow tests](../tests/backend/FactoryWorkflowTests.cs), [team tests](../tests/backend/ProjectWorkTests.cs), [presets](../tests/backend/ProjectTeamPresetTests.cs) | Per-round choices and standing guidance remain open. End-to-end operation depends on configured AI and a trusted verification worker. |
 | Checkpoints | Revision-scoped squad responses survive route changes, with legacy aliases and successful-attempt provenance | [Identity tests](../tests/backend/CheckpointIdentityTests.cs), [provenance tests](../tests/backend/CheckpointProvenanceTests.cs) | Legacy entries require the original settings for discovery. Full occurrence and attempt traces remain open. |
 | Copilot | Page contracts, scoped tools, proposals, undo, voice and squad streaming | [Copilot tests](../tests/backend/CopilotTests.cs), [streaming tests](../tests/backend/CopilotSquadStreamingTests.cs), [browser tests](../tests/frontend/copilot.spec.ts) | Compare the reference page handlers individually. Streaming uses the final target without fallback. |
 | Research | Brave search, explicit allowlisted page reading, supplied evidence, synthesis and human approval | [Research tests](../tests/backend/ResearchTests.cs), [specialist tests](../tests/backend/SpecialistResearchTests.cs), [page tests](../tests/backend/ResearchPageTests.cs) | Additional providers and automated source verification remain open. Page reading excludes redirects and browser rendering. |
@@ -37,3 +37,5 @@ acceptance tests for each item. Live provider and native host checks remain
 separate from automated tests using simulated services.
 
 See the [remaining work roadmap](parity-roadmap.md) and [provenance review](../reports/tests/checkpoint-provenance-review.md).
+
+See the [project choices review](../reports/tests/project-choices-review.md).

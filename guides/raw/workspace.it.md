@@ -160,3 +160,9 @@ Lo storico mostra integrazione, modello configurato e provider del tentativo riu
 In Ricerca e fonti inserisci un URL HTTPS pubblico e seleziona Leggi URL, oppure Leggi pagina su un risultato. Il server deve consentire il dominio. Controlla l’anteprima e seleziona Usa testo pagina per copiarla nelle evidenze. L’approvazione resta un passaggio separato.
 
 ![Anteprima fonte](../images/research-page-it.png)
+
+## Scelte prima di applicare
+
+All’avvio dell’Autopilot seleziona Scelte utente → Prima di applicare. Se il capo progetto pone una domanda, rispondi nell’area squadra e riprendi. Una scelta diversa richiede una nuova proposta e valutazione.
+
+![Project choices](../images/project-choices-it.png)

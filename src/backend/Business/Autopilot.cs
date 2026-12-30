@@ -6,7 +6,7 @@ namespace Factory.Business;
 public sealed record AutopilotSession(Guid ProjectId, string Status, int Repairs, int MaxRepairs,
     Guid? Lease, DateTimeOffset? LeaseUntil, string? Message, DateTimeOffset? StartedAt = null,
     int MaxAiCalls = 100, bool AutoApproveDesign = true, bool AutoApproveScaffold = true,
-    bool UseTeamWorkflow = false, bool AutoApplyTeamWork = true)
+    bool UseTeamWorkflow = false, bool AutoApplyTeamWork = true, string ChoiceMode = "off")
 {
     [JsonPropertyName("useEditorial"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? LegacyUse { get => null; init { if (value.HasValue) UseTeamWorkflow = value.Value; } }
@@ -21,8 +21,11 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
         store.Get<AutopilotSession>("autopilot", id.ToString(), ct);
 
     public async Task<AutopilotSession> Start(Guid id, int maxRepairs, CancellationToken ct, int maxAiCalls = 100,
-        bool autoApproveDesign = true, bool autoApproveScaffold = true, bool useTeamWorkflow = false, bool autoApplyTeamWork = true)
+        bool autoApproveDesign = true, bool autoApproveScaffold = true, bool useTeamWorkflow = false, bool autoApplyTeamWork = true,
+        string choiceMode = "off")
     {
+        if (choiceMode is not ("off" or "before-apply") || (!useTeamWorkflow && choiceMode != "off"))
+            throw new DomainException("Project choices require the project team workflow.");
         if (maxRepairs is < 0 or > 5) throw new DomainException("Choose between zero and five repairs.");
         if (maxAiCalls is < 1 or > 1000) throw new DomainException("Choose between one and 1000 AI calls.");
         var project = await factory.Project(id, ct);
@@ -30,7 +33,7 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
         var current = await Get(id, ct);
         if (current?.Value.Status is "running" or "waiting") throw new DomainException("Autopilot is already active.");
         var session = new AutopilotSession(id, "running", 0, maxRepairs, null, null, null,
-            DateTimeOffset.UtcNow, maxAiCalls, autoApproveDesign, autoApproveScaffold, useTeamWorkflow, autoApplyTeamWork);
+            DateTimeOffset.UtcNow, maxAiCalls, autoApproveDesign, autoApproveScaffold, useTeamWorkflow, autoApplyTeamWork, choiceMode);
         await store.Save("autopilot", id.ToString(), session, current?.Revision ?? 0, ct);
         return session;
     }
@@ -90,7 +93,9 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
         var runs = await work.Runs(session.ProjectId, ct);
         var run = runs.FirstOrDefault(x => x.Value.BaseRevision == project.Revision && x.Value.Kind == kind &&
             x.Value.FeatureId == featureId && x.Value.PilotStartedAt == session.StartedAt && x.Value.Phase is not ("cancelled" or "applied"));
-        run ??= await work.Start(session.ProjectId, project.Revision, kind, featureId, ct, session.StartedAt);
+        run ??= await work.Start(session.ProjectId, project.Revision, kind, featureId, ct, session.StartedAt, session.ChoiceMode);
+        if (run.Value.Phase == "awaiting-choice")
+            return session with { Status = "waiting", Message = "Answer the project choices in work run " + run.Value.Id + ", then resume." };
         if (run.Value.Phase == "awaiting-research")
             return session with { Status = "waiting", Message = "Resolve the research request in work run " + run.Value.Id + ", then resume." };
         if (run.Value.Phase == "awaiting-approval")

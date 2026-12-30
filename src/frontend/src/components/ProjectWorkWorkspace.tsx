@@ -79,6 +79,30 @@ function comparison(before: string, after: string) {
     ...b.slice(first, Math.min(b.length - last, first + 100)).map(x => '+ ' + x)].join('\n') || 'No changes';
 }
 
+function ProjectChoices({ run, italian, disabled, onResolve }: {
+  run: Stored<ProjectWorkRun>; italian: boolean; disabled: boolean;
+  onResolve: (selections: { question: number; alternative: number | null; custom: string | null }[]) => void
+}) {
+  const choices = run.value.versions.at(-1)?.decision?.choices ?? [];
+  const [values, setValues] = useState<{ alternative: number | null; custom: string }[]>(
+    () => choices.map(c => ({ alternative: c.recommended, custom: '' })));
+  const valid = values.length === choices.length && values.every(v => v.alternative !== null || v.custom.trim());
+  return <div className="job"><h3>{italian ? 'Scelte da confermare' : 'Project choices'}</h3>
+    <p>{italian ? 'Conferma le raccomandazioni o scegli un’alternativa. Una scelta diversa richiede una nuova proposta.' :
+      'Confirm the recommendations or choose an alternative. A different choice requires a new candidate.'}</p>
+    {choices.map((c, i) => <label key={i}>{c.question}<select className="ui-input"
+      value={values[i]?.alternative ?? 'custom'} onChange={e => setValues(old => old.map((v, n) => n === i
+        ? { ...v, alternative: e.target.value === 'custom' ? null : Number(e.target.value) } : v))}>
+      {c.alternatives.map((a, n) => <option key={n} value={n}>{a}{n === c.recommended ? (italian ? ' · consigliata' : ' · recommended') : ''}</option>)}
+      <option value="custom">{italian ? 'Risposta personalizzata' : 'Custom answer'}</option>
+    </select>{values[i]?.alternative === null && <Textarea maxLength={1000} value={values[i].custom}
+      onChange={e => setValues(old => old.map((v, n) => n === i ? { ...v, custom: e.target.value } : v))}/>}</label>)}
+    <Button disabled={disabled || !valid || !choices.length} onClick={() => onResolve(values.map((v, question) => ({
+      question, alternative: v.alternative, custom: v.alternative === null ? v.custom.trim() : null
+    })))}>{italian ? 'Conferma scelte' : 'Confirm choices'}</Button>
+  </div>;
+}
+
 export function ProjectWorkWorkspace({ project, revision, italian, running, requestedRun, onApplied }: {
   project: Project; revision: number; italian: boolean; running?: boolean; requestedRun?: string; onApplied: () => void;
 }) {
@@ -105,7 +129,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
   const base = '/projects/' + project.id;
   const reload = useCallback(async () => {
     const [r, n] = await Promise.all([request<Stored<ProjectWorkRun>[]>(base + '/work'), request<Decision[]>(base + '/decisions')]);
-    setRuns(r); setNotes(n);
+    setRuns(r); setNotes(n); return r;
   }, [base]);
   useEffect(() => { void reload().catch(e => setError(String(e.message ?? e))); }, [reload, revision]);
   useEffect(() => { if (requestedRun) { setSelected(requestedRun); void reload().catch(() => undefined); } }, [requestedRun, reload]);
@@ -119,7 +143,13 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
   }, [base]);
   useEffect(reloadPlan, [reloadPlan, teamVersion]);
   useEffect(() => {
-    if (!running) return;
+    if (!running) {
+      void reload().then(r => {
+        const pending = r.find(x => x.value.phase === 'awaiting-choice' && x.value.choiceMode === 'before-apply');
+        if (pending) setSelected(pending.value.id);
+      }).catch(() => undefined);
+      return;
+    }
     const timer = window.setInterval(() => { void reload().catch(() => undefined); }, 7000);
     return () => window.clearInterval(timer);
   }, [running, reload]);
@@ -187,6 +217,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
     <ProjectTeamSelector key={project.id} projectId={project.id} italian={italian} onSaved={() => setTeamVersion(v => v + 1)}/>
     {planError && <p role="alert">{planError}</p>}
     <details><summary>{tr('Team work plan', 'Piano della squadra')}</summary>
+      <p>{tr('Call estimates exclude provider retries and the optional extra round for user choices.', 'Le stime escludono i tentativi del provider e il ciclo aggiuntivo per le scelte utente.')}</p>
       {plan.map(p => <p key={p.kind}><strong>{p.kind}</strong> · {p.creator} → {p.reviewers.join(', ')} → {p.projectManager} · {p.maxRounds} × · ≥ {p.minimumScore} · ≤ {p.maximumCalls} AI
         {p.acceptanceManager && <span> · {tr('Acceptance', 'Accettazione')}: {p.acceptanceReviewers?.join(', ')} → {p.acceptanceManager}</span>}
         {p.budget && <span> · {tr('Budget', 'Budget')}: {JSON.stringify(p.budget)}</span>}</p>)}
@@ -216,6 +247,12 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
         {run.value.phase === 'awaiting-approval' && <Button disabled={busy} onClick={() => act('apply')}>{tr('Apply candidate', 'Applica proposta')}</Button>}
         {!['applied', 'cancelled'].includes(run.value.phase) && <Button variant="ghost" disabled={busy} onClick={() => act('cancel')}>{tr('Cancel run', 'Annulla esecuzione')}</Button>}
       </div>
+      {run.value.phase === 'awaiting-choice' && <ProjectChoices key={run.value.id + ':' + run.value.round}
+        run={run} italian={italian} disabled={busy || !!running} onResolve={selections => void perform(async () => {
+          await request('/work/' + run.value.id + '/choices/resolve', 'POST', { revision: run.revision, selections });
+          await reload();
+        })}/>}
+      {run.value.choiceAnswers?.map((a, i) => <p key={'choice-' + i}>{a.question} · {a.answer}</p>)}
       {run.value.phase === 'awaiting-research' && run.value.research?.at(-1) && <div className="job">
         <h3>{tr('Project manager research request', 'Richiesta di ricerca del capo progetto')}</h3>
         <p>{run.value.research.at(-1)!.request.reason}</p>

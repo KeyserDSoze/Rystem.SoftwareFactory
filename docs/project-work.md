@@ -78,3 +78,19 @@ See [semantic context](semantic-context.md) for optional indexed retrieval.
 For an explicitly requested source page, configure the allowed hosts and use
 Read page in the research panel. Review the extracted text before selecting
 it as evidence. See [research page reading](research-pages.md).
+
+## Choices before applying a candidate
+
+When starting Autopilot, select Before applying under User choices to let the
+project manager ask about material alternatives. The run waits in the project
+team workspace. Confirm the recommendations or select an alternative or custom
+answer. A different answer requests a new candidate and review. Resume
+Autopilot after answering. One extra round is available at the round limit,
+subject to the call and cost budgets.
+
+Automatic is the default. The project manager may ask no questions. Independent
+acceptance must pass before this gate. Per-round choices, standing guidance
+and interruption of a provider call are not yet supported.
+
+The team work plan estimates logical calls for the configured normal rounds.
+It excludes provider retries and the optional extra user-directed round.

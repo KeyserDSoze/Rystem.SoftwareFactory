@@ -150,6 +150,7 @@ export default function App() {
   const [autoDesign, setAutoDesign] = useState(true);
   const [autoScaffold, setAutoScaffold] = useState(true);
   const [autoTeamWork, setAutoTeamWork] = useState(true);
+  const [choiceMode, setChoiceMode] = useState('off');
   const [workSelection, setWorkSelection] = useState('');
   const [plan, setPlan] = useState<PlanStep[]>([]);
   const [settings, setSettings] = useState<Stored<Settings>>({ value: structuredClone(defaultSettings), revision: 0 });
@@ -260,7 +261,7 @@ export default function App() {
     void perform(async () => {
       const pilot = await request<Autopilot>(`/projects/${selected.value.id}/autopilot/${running ? 'stop' : 'start'}`,
         'POST', running ? {} : { maxRepairs, maxAiCalls, autoApproveDesign: autoDesign, autoApproveScaffold: autoScaffold,
-          useTeamWorkflow: true, autoApplyTeamWork: autoTeamWork });
+          useTeamWorkflow: true, autoApplyTeamWork: autoTeamWork, choiceMode });
       setAutopilot(pilot);
     });
   };
@@ -348,6 +349,11 @@ export default function App() {
                 <label className="check-label"><input type="checkbox" checked={autoDesign} onChange={e => setAutoDesign(e.target.checked)}/>{lang === 'it' ? 'Approva progetto automaticamente' : 'Auto-approve design'}</label>
                 <label className="check-label"><input type="checkbox" checked={autoScaffold} onChange={e => setAutoScaffold(e.target.checked)}/>{lang === 'it' ? 'Approva struttura automaticamente' : 'Auto-approve scaffold'}</label>
                 <label className="check-label"><input type="checkbox" checked={autoTeamWork} onChange={e => setAutoTeamWork(e.target.checked)}/>{lang === 'it' ? 'Applica le proposte approvate dal capo progetto' : 'Apply proposals approved by the project manager'}</label>
+                <label>{lang === 'it' ? 'Scelte utente' : 'User choices'}
+                  <select className="ui-input" value={choiceMode} onChange={e => setChoiceMode(e.target.value)}>
+                    <option value="off">{lang === 'it' ? 'Automatiche' : 'Automatic'}</option>
+                    <option value="before-apply">{lang === 'it' ? 'Prima di applicare' : 'Before applying'}</option>
+                  </select></label>
               </>}
               <Button variant="secondary" disabled={busy} onClick={toggleAutopilot}>
                 {autopilot?.status === 'running' || autopilot?.status === 'waiting' ? 'Stop automatic mode' : 'Start full autopilot'}

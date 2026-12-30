@@ -10,7 +10,7 @@ scope estimates, not a calendar commitment.
 
 | Priority | Work | Evidence needed to close |
 | --- | --- | --- |
-| 1 | Compare project team, brainstorming and autopilot modes with the reference presets and decisions | Enumerate each mode, add acceptance tests for rounds, stopping, resumption and decisions |
+| 1 | Compare project team, brainstorming and autopilot modes with the reference presets and decisions | Before-apply choices implemented. Compare per-round choices, standing guidance, interruption and remaining modes |
 | 2 | Compare Copilot page handlers and contextual tools | Map each reference page to a Factory page or a documented exclusion, test tool scope and undo |
 | 3 | Complete research, version comparison and context behavior | Verify provider fallbacks, source checks, version selection and model-specific token handling |
 | 4 | Complete checkpoint and AI routing traces | Cover request occurrences, attempt history, concurrent execution and streaming fallback |
