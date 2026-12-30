@@ -21,6 +21,15 @@ public interface IAiRouter
     Task<string> Complete(FactorySettings settings, string task, string instruction, string input, CancellationToken ct);
 }
 
+// Identifies the successful attempt without storing credentials or endpoints.
+public sealed record AiExecutionSource(Guid UsageId, string IntegrationId, string Model, string Provider);
+public sealed record AiCompletion(string Text, AiExecutionSource Source);
+public interface IProvenanceAiRouter
+{
+    Task<AiCompletion> CompleteWithProvenance(FactorySettings settings, string task, string instruction,
+        string input, CancellationToken ct);
+}
+
 public sealed record AiToolDefinition(string Name, string Description, System.Text.Json.JsonElement Parameters);
 public sealed record AiToolCall(string Id, string Name, string Arguments);
 public sealed record AiChatMessage(string Role, string? Content, string? ToolCallId = null, AiToolCall[]? ToolCalls = null);

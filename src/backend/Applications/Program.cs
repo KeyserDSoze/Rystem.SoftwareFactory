@@ -369,6 +369,11 @@ api.MapGet("/projects/{id:guid}/jobs", (Guid id, VerificationQueue q, Cancellati
 api.MapGet("/settings", (FactoryService s, CancellationToken ct) => s.Settings(ct));
 api.MapGet("/ai/usage", async (IDocumentStore store, CancellationToken ct) =>
     (await store.List<AiUsage>("ai-usage", ct)).Select(x => x.Value).OrderByDescending(x => x.At).Take(200).ToArray());
+api.MapGet("/ai/usage/{id:guid}", async (Guid id, IDocumentStore store, CancellationToken ct) =>
+{
+    var usage = await store.Get<AiUsage>("ai-usage", id.ToString(), ct);
+    return usage is null ? Results.NotFound() : Results.Ok(usage.Value);
+});
 api.MapPut("/settings", (SettingsRequest r, FactoryService s, CancellationToken ct) => s.SaveSettings(r.Value, r.Revision, ct));
 api.MapGet("/oauth", (IOAuthConnections oauth, CancellationToken ct) => oauth.Status(ct));
 api.MapPost("/oauth/{provider}/begin", (string provider, IOAuthConnections oauth, CancellationToken ct) => oauth.Begin(provider, ct));

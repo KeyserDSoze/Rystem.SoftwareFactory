@@ -12,7 +12,7 @@ namespace Factory.Infrastructures;
 public sealed class ExternalServiceException(string message) : Exception(message) { }
 
 public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, IDocumentStore store,
-    ILogger<AiRouter> log) : IBudgetAwareAiRouter, IToolAiRouter, IEmbeddingRouter, IStreamingToolAiRouter
+    ILogger<AiRouter> log) : IBudgetAwareAiRouter, IToolAiRouter, IEmbeddingRouter, IStreamingToolAiRouter, IProvenanceAiRouter
 {
     private static int? Tokens(JsonElement usage, string name) =>
         usage.ValueKind == JsonValueKind.Object && usage.TryGetProperty(name, out var value) &&
@@ -36,12 +36,20 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
 
     public async Task<string> Complete(FactorySettings settings, string task, string instruction, string input, CancellationToken ct)
     {
-        var result = await Execute(settings, task, [new("system", instruction), new("user", input)], null, ct);
-        return result.Content ?? throw new ExternalServiceException("The AI returned no text.");
+        return (await CompleteWithProvenance(settings, task, instruction, input, ct)).Text;
     }
 
-    public Task<AiToolReply> CompleteWithTools(FactorySettings settings, string task, AiChatMessage[] messages,
-        AiToolDefinition[] tools, CancellationToken ct) => Execute(settings, task, messages, tools, ct);
+    public async Task<AiCompletion> CompleteWithProvenance(FactorySettings settings, string task, string instruction,
+        string input, CancellationToken ct)
+    {
+        var result = await Execute(settings, task, [new("system", instruction), new("user", input)], null, ct);
+        return new(result.Reply.Content ?? throw new ExternalServiceException("The AI returned no text."), result.Source);
+    }
+
+    public async Task<AiToolReply> CompleteWithTools(FactorySettings settings, string task, AiChatMessage[] messages,
+        AiToolDefinition[] tools, CancellationToken ct) => (await Execute(settings, task, messages, tools, ct)).Reply;
+
+    private sealed record ExecutionResult(AiToolReply Reply, AiExecutionSource Source);
 
     public async IAsyncEnumerable<AiStreamPart> StreamWithTools(FactorySettings settings, string task,
         AiChatMessage[] messages, AiToolDefinition[] tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
@@ -185,7 +193,7 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
         }
     }
 
-    private async Task<AiToolReply> Execute(FactorySettings settings, string task, AiChatMessage[] messages,
+    private async Task<ExecutionResult> Execute(FactorySettings settings, string task, AiChatMessage[] messages,
         AiToolDefinition[]? tools, CancellationToken ct)
     {
         if (!settings.Routes.TryGetValue(task, out var targets) || targets.Length == 0)
@@ -200,6 +208,7 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
             if (tools is not null && !integration.NativeTools) continue;
             for (var attempt = 0; attempt <= integration.MaxRetries; attempt++)
             {
+                var usageId = Guid.NewGuid();
                 var started = Environment.TickCount64;
                 string status = "configuration";
                 int? inputTokens = null, outputTokens = null;
@@ -279,7 +288,10 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
                             }
                         }
                         if (!string.IsNullOrWhiteSpace(content) || calls.Count > 0)
-                        { status = "succeeded"; return new(content, [.. calls]); }
+                        {
+                            status = "succeeded";
+                            return new(new(content, [.. calls]), new(usageId, integration.Id, integration.Model, integration.Provider));
+                        }
                         status = "invalid-response";
                     }
                 }
@@ -294,7 +306,7 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
                         try { await ledger.Complete(reservation, cost); }
                         catch (Exception ex) { log.LogWarning("AI budget reservation could not be settled ({Type})", ex.GetType().Name); }
                     }
-                    await Record(new(Guid.NewGuid(), task, integration.Id, integration.Model, status, DateTimeOffset.UtcNow,
+                    await Record(new(usageId, task, integration.Id, integration.Model, status, DateTimeOffset.UtcNow,
                         Environment.TickCount64 - started, estimate, inputTokens, outputTokens, cost));
                 }
                 if (!retry || attempt == integration.MaxRetries) break;

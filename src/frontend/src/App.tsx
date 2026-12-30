@@ -139,6 +139,7 @@ export default function App() {
   const [lang, setLang] = useState<Lang>(() => localStorage.getItem('factory-language') === 'it' ? 'it' : 'en');
   const t = words[lang];
   const [view, setView] = useState<View>('projects');
+  const [focusedUsage, setFocusedUsage] = useState<string | null>(null);
   const [projects, setProjects] = useState<Stored<Project>[]>([]);
   const [suites, setSuites] = useState<Stored<Suite>[]>([]);
   const [selected, setSelected] = useState<Stored<Project> | null>(null);
@@ -156,7 +157,8 @@ export default function App() {
   const [token, setToken] = useState('');
   const [serverUrl, setServerUrl] = useState(() => { try { return apiBase(); } catch { return ''; } });
   const [copilotOpen, setCopilotOpen] = useState(false);
-  const [checkpoints, setCheckpoints] = useState<{ projectRevision: number; task: string; roleId: string; round: number; completedAt: string }[]>([]);
+  const [checkpoints, setCheckpoints] = useState<{ projectRevision: number; task: string; roleId: string; round: number; completedAt: string;
+    source?: { usageId: string; integrationId: string; model: string; provider: string } | null }[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -195,7 +197,7 @@ export default function App() {
       setJobs(j); setAutopilot(pilot ?? null);
     });
   };
-  const navigate = (next: View) => { setView(next); setSelected(null); setError(''); setNotice(''); };
+  const navigate = (next: View) => { setView(next); setSelected(null); setFocusedUsage(null); setError(''); setNotice(''); };
   const openModal = (type: 'project' | 'suite') => { setName(''); setBrief(''); setSuiteId(''); setPlatforms(['dotnet', 'react']); setModal(type); };
   const create = (e: FormEvent) => {
     e.preventDefault();
@@ -358,7 +360,13 @@ export default function App() {
             <details><summary>{lang === 'it' ? 'Piano delle squadre' : 'Team execution plan'}</summary>
               {plan.map(p => <p key={p.task}>{p.task} · {p.roles.join(' → ') || 'default'} · {p.rounds} × · {p.calls} AI</p>)}</details>
             <details><summary>{lang === 'it' ? 'Checkpoint delle chiamate AI' : 'AI call checkpoints'} · {checkpoints.length}</summary>
-              {checkpoints.map((c, i) => <p key={i}>{c.task} · {c.roleId} · {c.round} · r{c.projectRevision} · {new Date(c.completedAt).toLocaleString()}</p>)}</details>
+              {checkpoints.map((c, i) => <p key={i}>{c.task} · {c.roleId} · {c.round} · r{c.projectRevision} · {new Date(c.completedAt).toLocaleString()}<br/>
+                <small>{c.source
+                  ? c.source.integrationId + ' · ' + c.source.model + ' · ' + c.source.provider
+                  : lang === 'it' ? 'Origine non disponibile' : 'Source unavailable'}</small>
+                {c.source && <Button variant="ghost" size="sm" onClick={() => {
+                  navigate('settings'); setFocusedUsage(c.source!.usageId);
+                }}>{lang === 'it' ? 'Vedi utilizzo' : 'View usage'}</Button>}</p>)}</details>
           </Card>
           <ResearchPanel key={project.id} projectId={project.id} italian={lang === 'it'}/>
           <SemanticWorkspace key={project.id} project={project} revision={selected.revision} configured={!!settings.value.embeddingIntegrationId} italian={lang === 'it'}/>
@@ -491,7 +499,7 @@ export default function App() {
             <ProjectTeamSettings value={settings.value} italian={lang === 'it'} onChange={editSettings}/>
           <TeamPresets value={settings.value} italian={lang === 'it'} onChange={editSettings}/>
           </Card>
-          <AiUsagePanel connected={connected} italian={lang === 'it'}/>
+          <AiUsagePanel connected={connected} italian={lang === 'it'} focusedId={focusedUsage} onClearFocus={() => setFocusedUsage(null)}/>
           <CopilotTools connected={connected} italian={lang === 'it'} onSaved={() => {
             void perform(async () => setSettings(await request<Stored<Settings>>('/settings')));
           }}/>

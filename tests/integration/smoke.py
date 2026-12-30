@@ -44,6 +44,13 @@ try:
         raise AssertionError("Anonymous access was accepted.")
     except HTTPError as exc:
         assert exc.code == 401
+    usage_path = "/api/ai/usage/22222222-2222-4222-8222-222222222222"
+    for authenticated, expected in ((False, 401), (True, 404)):
+        try:
+            call(usage_path, authenticated=authenticated)
+            raise AssertionError("Missing or unauthorized usage was accepted.")
+        except HTTPError as exc:
+            assert exc.code == expected
     worker = call("/api/workers", {"name": "Integration PC", "capabilities": ["dotnet"]})
     credential = worker["token"]
     assert credential not in json.dumps(call("/api/workers"))

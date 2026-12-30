@@ -17,7 +17,8 @@ for (const language of ['en', 'it']) {
       if (path === '/api/projects') body = [project];
       else if (path === '/api/settings') body = { value: { language, integrations: [], routes: {}, roles: [] }, revision: 1 };
       else if (path === '/api/projects/' + id + '/checkpoints') body = [
-        { projectRevision: 1, task: 'analysis', roleId: 'functional-analyst', round: 1, completedAt: '2026-12-01T10:00:00Z' },
+        { projectRevision: 1, task: 'analysis', roleId: 'functional-analyst', round: 1, completedAt: '2026-12-01T10:00:00Z',
+          source: { usageId: '22222222-2222-4222-8222-222222222222', integrationId: 'primary', model: 'example-model', provider: 'openai-compatible' } },
         { projectRevision: 1, task: 'review', roleId: 'reviewer', round: 1, completedAt: '2026-12-01T10:01:00Z' }
       ];
       await route.fulfill({ json: body });
@@ -28,6 +29,7 @@ for (const language of ['en', 'it']) {
     await expect(details).toBeVisible();
     await details.locator('summary').click();
     await expect(details.getByText(/functional-analyst/)).toBeVisible();
+    await expect(details.getByText(/primary · example-model/)).toBeVisible();
     await details.screenshot({ path: resolve(dir, 'checkpoints-' + language + '.png') });
   });
 }

@@ -1,0 +1,22 @@
+# Remaining parity work
+
+The [comparison matrix](parity.md) covers 13 areas. Each has implemented
+behavior or operational setup, but none is certified as fully equivalent to
+every reference behavior. The reference is pinned in the matrix. A percentage
+would require a complete, weighted inventory of reference acceptance cases.
+
+The remaining work can be organized into five verification groups. These are
+scope estimates, not a calendar commitment.
+
+| Priority | Work | Evidence needed to close |
+| --- | --- | --- |
+| 1 | Compare project team, brainstorming and autopilot modes with the reference presets and decisions | Enumerate each mode, add acceptance tests for rounds, stopping, resumption and decisions |
+| 2 | Compare Copilot page handlers and contextual tools | Map each reference page to a Factory page or a documented exclusion, test tool scope and undo |
+| 3 | Complete research, version comparison and context behavior | Verify provider fallbacks, source checks, version selection and model-specific token handling |
+| 4 | Complete checkpoint and AI routing traces | Cover request occurrences, attempt history, concurrent execution and streaming fallback |
+| 5 | Verify real installations and integrations | Run on provisioned native hosts and a cluster, validate OAuth, AI providers and Pages with a reachable HTTPS API |
+
+A group may require multiple development iterations. The order can change
+when deployment dependencies are ready. Automated tests with simulated
+providers establish local behavior. Live credentials, SDKs and infrastructure
+are needed for the final operational checks.

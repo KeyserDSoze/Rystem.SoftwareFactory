@@ -149,6 +149,8 @@ Proposals still require your approval.
 
 Changing an AI route alone reuses completed squad checkpoints for the same project revision and request. A new revision or changed prompt creates a new checkpoint.
 
+The history shows the integration, configured model and provider of the successful attempt. Older entries may have no source.
+
 ![Project checkpoints](../images/checkpoints-en.png)
 
 ## Reading source pages

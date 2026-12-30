@@ -151,6 +151,8 @@ possono comportare costi. Le proposte richiedono ancora la tua approvazione.
 
 Cambiare soltanto il modello o la rotta AI riutilizza i checkpoint completati per la stessa revisione e richiesta. Una nuova revisione o un prompt diverso crea un nuovo checkpoint.
 
+Lo storico mostra integrazione, modello configurato e provider del tentativo riuscito. Le voci precedenti possono non avere un’origine.
+
 ![Checkpoint del progetto](../images/checkpoints-it.png)
 
 ## Lettura delle pagine fonte

@@ -6,8 +6,9 @@ using Factory.Domains;
 namespace Factory.Business;
 
 public sealed record AiCheckpoint(Guid ProjectId, long ProjectRevision, string Task, string RoleId,
-    int Round, DateTimeOffset CompletedAt, string Output);
-public sealed record CheckpointInfo(long ProjectRevision, string Task, string RoleId, int Round, DateTimeOffset CompletedAt);
+    int Round, DateTimeOffset CompletedAt, string Output, AiExecutionSource? Source = null);
+public sealed record CheckpointInfo(long ProjectRevision, string Task, string RoleId, int Round,
+    DateTimeOffset CompletedAt, AiExecutionSource? Source = null);
 
 public sealed class SquadExecution(IDocumentStore store, IAiRouter ai)
 {
@@ -89,9 +90,16 @@ public sealed class SquadExecution(IDocumentStore store, IAiRouter ai)
             if (cached is not null) response = cached.Value.Output;
             else
             {
-                response = await ai.Complete(routed, task, prompt, input, ct);
+                AiExecutionSource? source = null;
+                if (ai is IProvenanceAiRouter traced)
+                {
+                    var completion = await traced.CompleteWithProvenance(routed, task, prompt, input, ct);
+                    response = completion.Text;
+                    source = completion.Source;
+                }
+                else response = await ai.Complete(routed, task, prompt, input, ct);
                 if (response.Length > 200_000) throw new DomainException("AI response exceeded the checkpoint limit.");
-                var checkpoint = new AiCheckpoint(projectId, revision, task, role.Id, round, DateTimeOffset.UtcNow, response);
+                var checkpoint = new AiCheckpoint(projectId, revision, task, role.Id, round, DateTimeOffset.UtcNow, response, source);
                 try { await store.Save("ai-checkpoint", key, checkpoint, 0, ct); }
                 catch (ConcurrencyException)
                 {
@@ -107,5 +115,5 @@ public sealed class SquadExecution(IDocumentStore store, IAiRouter ai)
     public async Task<CheckpointInfo[]> History(Guid id, CancellationToken ct) =>
         (await store.List<AiCheckpoint>("ai-checkpoint", ct)).Select(x => x.Value)
         .Where(x => x.ProjectId == id).OrderBy(x => x.CompletedAt)
-        .Select(x => new CheckpointInfo(x.ProjectRevision, x.Task, x.RoleId, x.Round, x.CompletedAt)).ToArray();
+        .Select(x => new CheckpointInfo(x.ProjectRevision, x.Task, x.RoleId, x.Round, x.CompletedAt, x.Source)).ToArray();
 }

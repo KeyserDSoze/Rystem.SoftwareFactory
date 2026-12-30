@@ -37,3 +37,10 @@ This applies to project squad checkpoints. Interactive Copilot conversations
 and project-team work runs have their own persistence. Concurrent requests may
 both reach the provider before a checkpoint is saved. Usage records track
 provider attempts separately.
+
+New project squad checkpoints also retain the successful attempt ID,
+integration ID, configured model and provider type. The project history shows
+this source even after routing changes. The View usage action opens the attempt by ID, including attempts outside
+the latest 200. The ID corresponds to the usage record when recording succeeded. Older checkpoints show an unknown
+source. Usage recording is best effort, and the settings view lists only the
+last 200 attempts. The model name is the configured name or deployment alias.
