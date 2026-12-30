@@ -89,8 +89,10 @@ Autopilot after answering. One extra round is available at the round limit,
 subject to the call and cost budgets.
 
 Automatic is the default. The project manager may ask no questions. Independent
-acceptance must pass before this gate. Per-round choices, standing guidance
-and interruption of a provider call are not yet supported.
+acceptance must pass before this gate. Choose Each review round to ask after a manager decision, including a
+revision decision. Recommended answers preserve that verdict. Other answers
+request a new candidate. Independent acceptance still follows the manager.
+Standing guidance and interruption of a provider call remain unsupported.
 
 The team work plan estimates logical calls for the configured normal rounds.
 It excludes provider retries and the optional extra user-directed round.

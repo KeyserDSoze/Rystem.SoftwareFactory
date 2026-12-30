@@ -151,7 +151,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
     public async Task<Stored<ProjectWorkRun>> Start(Guid projectId, long revision, string kind, string? featureId, CancellationToken ct,
         DateTimeOffset? pilotStartedAt = null, string choiceMode = "off")
     {
-        if (choiceMode is not ("off" or "before-apply")) throw new DomainException("Invalid project choice mode.");
+        if (choiceMode is not ("off" or "before-apply" or "loop")) throw new DomainException("Invalid project choice mode.");
         var project = await factory.Project(projectId, ct);
         if (project.Revision != revision) throw new ConcurrencyException();
         CheckStage(project.Value, kind, featureId);
@@ -297,6 +297,21 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
     private static string ApprovalPhase(ProjectWorkRun run, WorkDecision? decision) =>
         run.ChoiceMode == "before-apply" && decision?.Choices is { Length: > 0 } ? "awaiting-choice" : "awaiting-approval";
 
+    private static ProjectWorkRun AfterManager(ProjectWorkRun run, WorkVersion version)
+    {
+        var decision = version.Decision!;
+        bool approved = decision.Verdict == "approve" && decision.Score >= run.Lineup.MinimumScore &&
+            WorkVoting.Passes(version.Reviews, run.Lineup);
+        return run with
+        {
+            Phase = approved ? run.Acceptance is null ? ApprovalPhase(run, decision) :
+                run.Acceptance.Reviewers.Length == 0 ? "acceptance-decide" : "acceptance-review" :
+                run.Round >= run.Lineup.MaxRounds ? "exhausted" : "create",
+            AcceptanceReviewerIndex = 0,
+            Round = approved || run.Round >= run.Lineup.MaxRounds ? run.Round : run.Round + 1
+        };
+    }
+
     public async Task<Stored<ProjectWorkRun>> Step(Guid id, long revision, CancellationToken ct)
     {
         var lease = await Acquire(id, ct);
@@ -428,8 +443,8 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 var researchInstruction = canResearch
                     ? " You may request factual research by including research:{query,reason}. Use a short public query without project secrets and a reason. Set verdict to revise when requesting research. The user must approve external search."
                     : " Do not request further research.";
-                var choiceInstruction = r.ChoiceMode == "before-apply"
-                    ? " When approval involves a material choice for the user, include choices as an array of " +
+                var choiceInstruction = r.ChoiceMode is "before-apply" or "loop"
+                    ? " When this decision involves a material choice for the user, include choices as an array of " +
                       "{question, alternatives, recommended}. Give 2 to 4 distinct alternatives and the zero-based recommended index. " +
                       "Ask at most 5 questions. Respect recorded user choices and do not ask them again. " +
                       "Omit choices when no user decision is needed."
@@ -441,7 +456,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                         research = requests, researchEvidence, choices = r.ChoiceAnswers, minimumScore = r.Lineup.MinimumScore }, ct);
                 var decision = Parse<WorkDecision>(response);
                 ValidateDecision(decision, last.Reviews);
-                if (r.ChoiceMode == "before-apply") ValidateChoices(decision.Choices);
+                if (r.ChoiceMode is "before-apply" or "loop") ValidateChoices(decision.Choices);
                 versions[^1] = last with { Decision = decision };
                 if (decision.Research is { } research)
                 {
@@ -454,14 +469,10 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 }
                 else
                 {
-                    var approved = decision.Verdict == "approve" && decision.Score >= r.Lineup.MinimumScore &&
-                        WorkVoting.Passes(last.Reviews, r.Lineup);
-                    next = r with { Phase = approved ? r.Acceptance is null ? ApprovalPhase(r, decision) :
-                            r.Acceptance.Reviewers.Length == 0 ? "acceptance-decide" : "acceptance-review" :
-                            r.Round >= r.Lineup.MaxRounds ? "exhausted" : "create",
-                        AcceptanceReviewerIndex = 0,
-                        Round = approved || r.Round >= r.Lineup.MaxRounds ? r.Round : r.Round + 1,
-                        Versions = [.. versions], Calls = r.Calls + 1 };
+                    next = r.ChoiceMode == "loop" && decision.Choices is { Length: > 0 }
+                        ? r with { Phase = "awaiting-choice" }
+                        : AfterManager(r, versions[^1]);
+                    next = next with { Versions = [.. versions], Calls = r.Calls + 1 };
                 }
             }
             return new(next, await store.Save("editorial-run", id.ToString(), next, revision, ct));
@@ -505,10 +516,14 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             }
             bool revise = answers.Any(a => !a.Recommended);
             bool extra = revise && r.Round >= r.Lineup.MaxRounds;
-            var next = r with { ChoiceAnswers = [.. r.ChoiceAnswers ?? [], .. answers],
-                Phase = !revise ? "awaiting-approval" : extra && r.ChoiceExtraRoundUsed ? "exhausted" : "create",
-                Round = revise && !(extra && r.ChoiceExtraRoundUsed) ? r.Round + 1 : r.Round,
-                ChoiceExtraRoundUsed = r.ChoiceExtraRoundUsed || extra };
+            var next = r with { ChoiceAnswers = [.. r.ChoiceAnswers ?? [], .. answers] };
+            if (!revise && r.ChoiceMode == "loop")
+                next = AfterManager(next, r.Versions[^1]);
+            else
+                next = next with {
+                    Phase = !revise ? "awaiting-approval" : extra && r.ChoiceExtraRoundUsed ? "exhausted" : "create",
+                    Round = revise && !(extra && r.ChoiceExtraRoundUsed) ? r.Round + 1 : r.Round,
+                    ChoiceExtraRoundUsed = r.ChoiceExtraRoundUsed || extra };
             return new(next, await store.Save("editorial-run", id.ToString(), next, revision, ct));
         }
         finally { await Release(id, lease); }

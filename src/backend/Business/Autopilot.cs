@@ -24,7 +24,7 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
         bool autoApproveDesign = true, bool autoApproveScaffold = true, bool useTeamWorkflow = false, bool autoApplyTeamWork = true,
         string choiceMode = "off")
     {
-        if (choiceMode is not ("off" or "before-apply") || (!useTeamWorkflow && choiceMode != "off"))
+        if (choiceMode is not ("off" or "before-apply" or "loop") || (!useTeamWorkflow && choiceMode != "off"))
             throw new DomainException("Project choices require the project team workflow.");
         if (maxRepairs is < 0 or > 5) throw new DomainException("Choose between zero and five repairs.");
         if (maxAiCalls is < 1 or > 1000) throw new DomainException("Choose between one and 1000 AI calls.");

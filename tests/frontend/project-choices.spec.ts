@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
 
-test('Project choices pause application and submit the selected alternative', async ({ page }) => {
+for (const mode of ['before-apply', 'loop']) test('Project choices submit the selected alternative in ' + mode, async ({ page }) => {
   const id = '11111111-1111-4111-8111-111111111111';
   const project = { value: { id, name: 'Inventory', brief: 'Track stock', suiteId: null, stage: 'Draft',
     platforms: ['dotnet'], features: [], artifacts: [], red: null, green: null, review: null }, revision: 1 };
   let resolved = false;
   const run = { revision: 8, value: { id: 'run', kind: 'design', featureId: null, phase: 'awaiting-choice',
-    choiceMode: 'before-apply', round: 1, calls: 5, lineup: { creator: { id: 'analyst' }, reviewers: [], projectManager: { id: 'manager' } },
+    choiceMode: mode, round: 1, calls: 5, lineup: { creator: { id: 'analyst' }, reviewers: [], projectManager: { id: 'manager' } },
     ideas: [], versions: [{ round: 1, candidate: '{"features":[]}', reviews: [], decision: { verdict: 'approve', score: 9,
       reason: 'Ready', actions: [], choices: [{ question: 'Which storage?', alternatives: ['PostgreSQL', 'SQLite'], recommended: 0 }] } }] } };
   await page.addInitScript(() => sessionStorage.setItem('factory-token', 'test-token'));

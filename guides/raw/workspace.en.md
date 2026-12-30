@@ -166,3 +166,7 @@ In Research and sources, enter a public HTTPS URL and select Read URL, or choose
 Enable User choices → Before applying when starting Autopilot. If the project manager asks a question, answer it in the team workspace and resume. Choosing another option requests a new candidate and review.
 
 ![Project choices](../images/project-choices-en.png)
+
+Choose Each review round to review material choices after each manager decision. A different answer requests a new candidate.
+
+![User choices / Scelte utente](../images/round-choices-en.png)

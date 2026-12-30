@@ -111,6 +111,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
   const [notes, setNotes] = useState<Decision[]>([]);
   const [selected, setSelected] = useState('');
   const [feature, setFeature] = useState('');
+  const [choiceMode, setChoiceMode] = useState('off');
   const [query, setQuery] = useState('');
   const [context, setContext] = useState<{ estimatedTokens: number; truncated: boolean; files: { path: string }[] } | null>(null);
   const [hits, setHits] = useState<{ path: string; snippet: string }[]>([]);
@@ -145,7 +146,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
   useEffect(() => {
     if (!running) {
       void reload().then(r => {
-        const pending = r.find(x => x.value.phase === 'awaiting-choice' && x.value.choiceMode === 'before-apply');
+        const pending = r.find(x => x.value.phase === 'awaiting-choice');
         if (pending) setSelected(pending.value.id);
       }).catch(() => undefined);
       return;
@@ -170,7 +171,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
     finally { setBusy(false); }
   };
   const create = (kind: ProjectWorkKind) => void perform(async () => {
-    const r = await request<Stored<ProjectWorkRun>>(base + '/work', 'POST', { revision, kind, featureId: feature || null });
+    const r = await request<Stored<ProjectWorkRun>>(base + '/work', 'POST', { revision, kind, featureId: feature || null, choiceMode });
     await reload(); setSelected(r.value.id);
   });
   const act = (action: 'step' | 'apply' | 'cancel') => {
@@ -226,6 +227,11 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
       <select className="ui-input" value={feature} onChange={e => setFeature(e.target.value)}>
         <option value="">{tr('Whole project', 'Intero progetto')}</option>
         {flatten(project.features).map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+      <label>{tr('User choices', 'Scelte utente')}<select className="ui-input" value={choiceMode} onChange={e => setChoiceMode(e.target.value)}>
+        <option value="off">{tr('Automatic', 'Automatiche')}</option>
+        <option value="before-apply">{tr('Before applying', 'Prima di applicare')}</option>
+        <option value="loop">{tr('Each review round', 'A ogni ciclo')}</option>
+      </select></label>
       {available(project.stage).map(k => <Button variant="secondary" key={k} disabled={busy || (!!feature && (k === 'scaffold' || k === 'review' || project.stage === 'Draft'))}
         onClick={() => create(k)}>{tr('Start', 'Avvia')} {k}</Button>)}</div>
     {runs.length > 0 && <label>{tr('Team work sessions', 'Sessioni della squadra')}<select className="ui-input" value={run?.value.id ?? ''} onChange={e => setSelected(e.target.value)}>

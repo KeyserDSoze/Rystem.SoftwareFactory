@@ -353,6 +353,7 @@ export default function App() {
                   <select className="ui-input" value={choiceMode} onChange={e => setChoiceMode(e.target.value)}>
                     <option value="off">{lang === 'it' ? 'Automatiche' : 'Automatic'}</option>
                     <option value="before-apply">{lang === 'it' ? 'Prima di applicare' : 'Before applying'}</option>
+                    <option value="loop">{lang === 'it' ? 'A ogni ciclo' : 'Each review round'}</option>
                   </select></label>
               </>}
               <Button variant="secondary" disabled={busy} onClick={toggleAutopilot}>

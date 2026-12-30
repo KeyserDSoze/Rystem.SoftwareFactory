@@ -168,3 +168,7 @@ In Ricerca e fonti inserisci un URL HTTPS pubblico e seleziona Leggi URL, oppure
 All’avvio dell’Autopilot seleziona Scelte utente → Prima di applicare. Se il capo progetto pone una domanda, rispondi nell’area squadra e riprendi. Una scelta diversa richiede una nuova proposta e valutazione.
 
 ![Project choices](../images/project-choices-it.png)
+
+Scegli A ogni ciclo per valutare le alternative dopo ogni decisione del capo progetto. Una risposta diversa richiede una nuova proposta.
+
+![User choices / Scelte utente](../images/round-choices-it.png)
