@@ -57,3 +57,9 @@ for explicit approval and can be undone. It cannot change a work verdict.
 The two readers are also available through read-only MCP.
 Use `offset` to page activities, then `kind` and `criterionOffset` to page
 criteria for one activity. Follow `nextCriterionOffset` while it is present.
+
+Project Copilot also exposes `version_review` and
+`propose_file_regeneration`. The reader compares revisions and pages changed
+paths or file excerpts. The proposal requests a paid implementation-model
+response and requires human approval. Read-only MCP exposes the reader only.
+See [version review](version-review.md) for limits and verification gates.

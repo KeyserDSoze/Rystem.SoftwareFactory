@@ -13,7 +13,8 @@ public sealed class McpGateway(Copilot copilot)
         ["project_manager_decisions"] = ["runId", "round", "offset", "actionOffset", "reviewOffset"],
         ["ai_routing"] = ["task", "integrationId", "offset", "roleOffset"],
         ["read_artifact"] = ["path"], ["search_project"] = ["query"], ["feature_details"] = ["id"],
-        ["compare_version"] = ["revision"], ["context_budget"] = ["query"], ["semantic_search"] = ["query", "includeSuite"]
+        ["compare_version"] = ["revision"], ["version_review"] = ["from", "to", "path", "offset"],
+        ["context_budget"] = ["query"], ["semantic_search"] = ["query", "includeSuite"]
     };
 
     private static object Description(CopilotTool tool)
@@ -27,8 +28,9 @@ public sealed class McpGateway(Copilot copilot)
         }
         foreach (var arg in Arguments.GetValueOrDefault(tool.Id) ?? [])
         {
-            properties[arg] = new { type = arg is "revision" or "offset" or "roleOffset" or "criterionOffset" or "round" or "actionOffset" or "reviewOffset" ? "integer" : arg == "includeSuite" ? "boolean" : "string" };
-            if (tool.Id != "context_budget" && tool.Id != "ai_routing" && tool.Id != "project_evaluation_criteria" && tool.Id != "project_manager_decisions" && arg != "includeSuite") required.Add(arg);
+            properties[arg] = new { type = arg is "revision" or "from" or "to" or "offset" or "roleOffset" or "criterionOffset" or "round" or "actionOffset" or "reviewOffset" ? "integer" : arg == "includeSuite" ? "boolean" : "string" };
+            if (tool.Id == "version_review" ? arg == "from" :
+                tool.Id != "context_budget" && tool.Id != "ai_routing" && tool.Id != "project_evaluation_criteria" && tool.Id != "project_manager_decisions" && arg != "includeSuite") required.Add(arg);
         }
         return new { name = tool.Id, description = tool.Description,
             inputSchema = new { type = "object", properties, required, additionalProperties = false },

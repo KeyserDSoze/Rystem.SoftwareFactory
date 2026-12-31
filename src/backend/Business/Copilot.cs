@@ -80,6 +80,10 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         new("list_files", "project", "List the paths of all project files.", "{}"),
         new("feature_details", "project", "Read one feature and its acceptance criteria and flows.", "{\"id\":\"feature-slug\"}"),
         new("compare_version", "project", "Compare a saved project revision with the current project.", "{\"revision\":1}"),
+        new("version_review", "project", "Compare two project revisions. Omit to for current. Page changed paths with offset, or select a path to page file text in UTF-16 characters.",
+            """{"from":1,"offset":0}"""),
+        new("propose_file_regeneration", "project", "Request a paid AI regeneration of one existing src or tests file using an earlier revision. Requires the current revision and instructions. Creates a proposal for human approval only.",
+            """{"revision":3,"from":1,"path":"src/Stock.cs","instructions":"Improve stock handling"}""", true),
         new("research_notes", "project", "Read project research findings and approval decisions.", "{}"),
         new("decision_memory", "project", "Read accepted and rejected project decisions and their reasons.", "{}"),
         new("project_work_runs", "project", "Read work rounds, reviews and decisions for the selected project.", "{}"),
@@ -130,6 +134,18 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var value) &&
         value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString())
             ? value.GetString()! : throw new DomainException("Missing argument: " + name);
+
+    private static void ValidateVersionArguments(JsonElement args, params string[] allowed)
+    {
+        if (args.ValueKind != JsonValueKind.Object) throw new DomainException("Invalid version arguments.");
+        var names = args.EnumerateObject().Select(p => p.Name).ToArray();
+        if (names.Any(n => !allowed.Contains(n, StringComparer.Ordinal)) || names.Distinct().Count() != names.Length)
+            throw new DomainException("Invalid version arguments.");
+    }
+
+    private static long VersionNumber(JsonElement args, string name) =>
+        args.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number &&
+        value.TryGetInt64(out var number) && number > 0 ? number : throw new DomainException("Invalid revision: " + name);
 
     private static string Discover(CopilotToolDirectory directory, JsonElement args) =>
         Encode(directory.Discover(RequiredString(args, "query")));
@@ -360,6 +376,20 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
                     changedPaths = previous.Project.Artifacts.Concat(currentProject.Artifacts).Select(a => a.Path).Distinct()
                         .Where(path => previous.Project.Artifacts.FirstOrDefault(a => a.Path == path)?.Content !=
                             currentProject.Artifacts.FirstOrDefault(a => a.Path == path)?.Content) }), null);
+            case "version_review":
+                ValidateVersionArguments(args, "from", "to", "path", "offset");
+                var from = VersionNumber(args, "from");
+                var to = args.TryGetProperty("to", out _) ? VersionNumber(args, "to") : (long?)null;
+                var offset = args.TryGetProperty("offset", out var pageOffset) && pageOffset.ValueKind == JsonValueKind.Number && pageOffset.TryGetInt32(out var n)
+                    ? n : args.TryGetProperty("offset", out _) ? throw new DomainException("Invalid offset.") : 0;
+                var selectedPath = args.TryGetProperty("path", out _) ? RequiredString(args, "path") : null;
+                return (Encode(await new VersionReview(store, factory, ai).Inspect(id!.Value, from, to, selectedPath, offset, ct)), null);
+            case "propose_file_regeneration":
+                ValidateVersionArguments(args, "revision", "from", "path", "instructions");
+                var regenerated = await new VersionReview(store, factory, ai).Regenerate(id!.Value,
+                    VersionNumber(args, "revision"), VersionNumber(args, "from"), RequiredString(args, "path"),
+                    RequiredString(args, "instructions"), ct);
+                return ("Regenerate " + regenerated.Path, regenerated.Id);
             case "research_notes":
                 return (Encode((await store.List<ResearchNote>("research", ct)).Select(x => x.Value)
                     .Where(x => x.ProjectId == id)), null);
@@ -614,6 +644,16 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
 
     private static JsonElement ToolSchema(CopilotTool tool)
     {
+        if (tool.Id == "version_review")
+            return JsonSerializer.SerializeToElement(new { type = "object", properties = new {
+                from = new { type = "integer", minimum = 1 }, to = new { type = "integer", minimum = 1 },
+                path = new { type = "string" }, offset = new { type = "integer", minimum = 0 } },
+                required = new[] { "from" }, additionalProperties = false }, Json);
+        if (tool.Id == "propose_file_regeneration")
+            return JsonSerializer.SerializeToElement(new { type = "object", properties = new {
+                revision = new { type = "integer", minimum = 1 }, from = new { type = "integer", minimum = 1 },
+                path = new { type = "string" }, instructions = new { type = "string", maxLength = 2000 } },
+                required = new[] { "revision", "from", "path", "instructions" }, additionalProperties = false }, Json);
         if (tool.Id == "project_evaluation_criteria")
             return JsonSerializer.SerializeToElement(new { type = "object", properties = new {
                 kind = new { type = "string", @enum = ProjectTeamPresetRules.Kinds }, offset = new { type = "integer", minimum = 0 },

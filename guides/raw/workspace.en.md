@@ -283,3 +283,13 @@ Review the proposal before applying it. Verification must be repeated after
 changes. Stop Autopilot before applying or undoing.
 
 ![Version review](../images/version-review-en.png)
+
+## Regenerate a file in Copilot
+
+Select a project and ask Copilot to compare revisions or regenerate an
+existing source or test file from an earlier revision. Regeneration sends
+both file versions and your instructions to the implementation provider.
+Preview the proposal before applying it. You can reject or undo the change
+while the project revision remains unchanged.
+
+![Copilot file proposal](../images/copilot-version-review-en.png)

@@ -289,3 +289,13 @@ file di test o codice compatibile. Controlla la proposta prima di applicarla.
 Ripeti le verifiche dopo le modifiche. Ferma l’autopilot prima di applicare o annullare.
 
 ![Confronto versioni](../images/version-review-it.png)
+
+## Rigenerare un file con Copilot
+
+Seleziona un progetto e chiedi a Copilot di confrontare le revisioni o
+rigenerare un file sorgente o di test da una revisione precedente.
+La richiesta invia entrambe le versioni e le istruzioni al provider di
+implementazione. Controlla l’anteprima prima di applicare la proposta.
+Puoi rifiutarla o annullarla se la revisione del progetto non è cambiata.
+
+![Proposta file di Copilot](../images/copilot-version-review-it.png)

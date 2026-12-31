@@ -206,8 +206,12 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
             <p>{m.text}</p>{m.tools.length > 0 && <small>{tr('Tools', 'Strumenti')} · {m.tools.join(', ')}</small>}
             {proposal && <div className="proposal"><strong>{proposal.description}</strong><p>{proposal.beforeStage} → {proposal.afterStage}</p>
               <details><summary>{tr('Preview changes', 'Anteprima modifiche')}</summary>
-                <pre>{JSON.stringify(proposal.changes.length ? proposal.changes :
-                  { before: { features: proposal.beforeFeatures, platforms: proposal.beforePlatforms }, after: { features: proposal.afterFeatures, platforms: proposal.afterPlatforms } }, null, 2)}</pre></details>
+                {proposal.changes.length ? proposal.changes.map(change => <div key={change.path}>
+                  <strong>{change.path}</strong>
+                  {change.before !== null && <><p>{tr('Before', 'Prima')}</p><pre>{change.before}</pre></>}
+                  <p>{tr('After', 'Dopo')}</p><pre>{change.after}</pre>
+                </div>) : <pre>{JSON.stringify(
+                  { before: { features: proposal.beforeFeatures, platforms: proposal.beforePlatforms }, after: { features: proposal.afterFeatures, platforms: proposal.afterPlatforms } }, null, 2)}</pre>}</details>
               <div className="action-row">{proposal.status === 'pending' && <>
                 <Button size="sm" disabled={busy} onClick={() => void decide(proposal.id, false, false)}>{tr('Apply', 'Applica')}</Button>
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => void decide(proposal.id, false, true)}>{tr('Reject', 'Rifiuta')}</Button>

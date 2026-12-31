@@ -45,6 +45,33 @@ public sealed class VersionReview(IDocumentStore store, FactoryService factory, 
         return Diff(from, await Read(current, from, ct), to, await Read(current, to, ct));
     }
 
+    // The Copilot reader pages either the changed paths or the selected file text.
+    // Keep each result small enough for a tool response and never include sensitive file contents.
+    public async Task<object> Inspect(Guid projectId, long from, long? to, string? path, int offset, CancellationToken ct)
+    {
+        if (offset < 0) throw new DomainException("Invalid comparison offset.");
+        var current = await factory.Project(projectId, ct);
+        var destination = to ?? current.Revision;
+        var a = await Read(current, from, ct); var b = await Read(current, destination, ct);
+        if (path is not null)
+        {
+            var left = Content(a, path); var right = Content(b, path);
+            if (left is null && right is null) throw new DomainException("File not found in either revision.");
+            int length = Math.Max(left?.Length ?? 0, right?.Length ?? 0);
+            if (offset > length) throw new DomainException("Invalid comparison offset.");
+            static string? Slice(string? text, int start) => text is null ? null :
+                text.Substring(Math.Min(start, text.Length), Math.Min(350, Math.Max(0, text.Length - start)));
+            return new { from, to = destination, path, offset, fromLength = left?.Length, toLength = right?.Length,
+                fromText = Slice(left, offset), toText = Slice(right, offset),
+                nextOffset = offset + 350 < length ? offset + 350 : (int?)null };
+        }
+        var diff = Diff(from, a, destination, b);
+        if (offset > diff.Files.Length) throw new DomainException("Invalid comparison offset.");
+        return new { from, to = destination, diff.FromStage, diff.ToStage, diff.FeaturesChanged, diff.PlatformsChanged,
+            totalFiles = diff.Files.Length, offset, files = diff.Files.Skip(offset).Take(3),
+            nextOffset = offset + 3 < diff.Files.Length ? offset + 3 : (int?)null };
+    }
+
     public async Task<VersionFileProposal[]> Proposals(Guid projectId, CancellationToken ct)
     {
         await factory.Project(projectId, ct);
