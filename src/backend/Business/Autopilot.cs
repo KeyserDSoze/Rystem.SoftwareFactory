@@ -110,22 +110,28 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
                 .Count(x => x.Value.ProjectId == session.ProjectId && x.Value.CompletedAt >= session.StartedAt);
             completed += runs.Where(x => x.Value.PilotStartedAt == session.StartedAt).Sum(x => x.Value.Calls);
             if (completed >= session.MaxAiCalls) throw new DomainException("The AI call budget was reached. Start a new session with a larger budget.");
-            await work.Step(run.Value.Id, run.Revision, ct);
+            await work.Step(run.Value.Id, run.Revision, ct, session.Lease);
         }
         else throw new DomainException("The work run exhausted its rounds. Cancel it or adjust the work profile before retrying.");
         return session;
     }
 
-    public async Task Tick(CancellationToken ct)
+    public async Task Tick(CancellationToken stoppingToken)
     {
-        foreach (var item in await store.List<AutopilotSession>("autopilot", ct))
+        foreach (var item in await store.List<AutopilotSession>("autopilot", stoppingToken))
         {
             var session = item.Value;
             if (session.Status != "running" || session.LeaseUntil > DateTimeOffset.UtcNow) continue;
             var claimed = session with { Lease = Guid.NewGuid(), LeaseUntil = DateTimeOffset.UtcNow.AddHours(1) };
             long revision;
-            try { revision = await store.Save("autopilot", session.ProjectId.ToString(), claimed, item.Revision, ct); }
+            try { revision = await store.Save("autopilot", session.ProjectId.ToString(), claimed, item.Revision, stoppingToken); }
             catch (ConcurrencyException) { continue; }
+            await using var interruption = new OperationInterruption(stoppingToken, async token =>
+            {
+                var current = await Get(session.ProjectId, token);
+                return current?.Value.Status != "running" || current.Value.Lease != claimed.Lease;
+            });
+            var ct = interruption.Token;
             var next = claimed;
             try
             {
@@ -197,10 +203,20 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
                         break;
                 }
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested && !stoppingToken.IsCancellationRequested) { }
             catch (ConcurrencyException) { }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 next = next with { Status = "failed", Message = ex is DomainException ? ex.Message : "Autopilot step failed. Check server configuration." };
+            }
+            if (ct.IsCancellationRequested && !stoppingToken.IsCancellationRequested)
+            {
+                // Release only our unchanged claim if the state monitor failed.
+                // A stop or resume changes the revision, so its state wins.
+                try { await store.Save("autopilot", session.ProjectId.ToString(),
+                    claimed with { Lease = null, LeaseUntil = null }, revision, stoppingToken); }
+                catch (ConcurrencyException) { }
+                continue;
             }
             next = next with { Lease = null, LeaseUntil = null };
             try { await store.Save("autopilot", session.ProjectId.ToString(), next, revision, ct); }

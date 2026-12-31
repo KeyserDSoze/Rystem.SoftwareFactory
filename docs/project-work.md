@@ -92,7 +92,7 @@ Automatic is the default. The project manager may ask no questions. Independent
 acceptance must pass before this gate. Choose Each review round to ask after a manager decision, including a
 revision decision. Recommended answers preserve that verdict. Other answers
 request a new candidate. Independent acceptance still follows the manager.
-Standing guidance is described below. Interruption of a provider call remains unsupported.
+Standing guidance is described below. Interruption behavior is described in the final section.
 
 The team work plan estimates logical calls for the configured normal rounds.
 It excludes provider retries and the optional extra user-directed round.
@@ -111,3 +111,16 @@ Failed steps do not record a completed use. Forks start a new history and use
 the current guidance. Legacy direct generation also reads the latest guidance
 at each step. Guidance is sent to configured AI providers and cannot guarantee
 that a model follows it.
+
+## Interrupting work
+
+Cancel a running team step from the workspace, or stop Autopilot to pause its
+session. The server watches the stored state and signals the provider's
+cancellation token. A cancelled work run stays cancelled. Stopping Autopilot
+keeps the work run at its last saved step so it can be resumed.
+
+Providers must cooperate to stop promptly. A provider that ignores cancellation
+can continue remotely and incur charges. Late responses are discarded when the
+run or session ownership has changed. A new attempt waits for the previous
+work lease to be released. Stopping cannot undo work already saved or external
+effects already performed.

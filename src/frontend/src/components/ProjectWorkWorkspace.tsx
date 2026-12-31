@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { request, type Decision, type ProjectWorkKind, type ProjectTeamProfile, type ProjectWorkRun, type Feature, type Project, type Settings, type Stored } from '../lib/api';
 import { Button } from './ui/button';
 import { SourceDiscovery, type Source } from './SourceDiscovery';
@@ -122,6 +122,9 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
   const [decision, setDecision] = useState('open');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [activeRun, setActiveRun] = useState<string | null>(null);
+  const stopRequested = useRef(false);
+  const stepController = useRef<AbortController | null>(null);
   const [researchSource, setResearchSource] = useState<Source | null>(null);
   const [researchFinding, setResearchFinding] = useState('');
   const [researchReason, setResearchReason] = useState('');
@@ -178,20 +181,52 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
   const act = (action: 'step' | 'apply' | 'cancel') => {
     if (!run) return;
     void perform(async () => {
-      const r = await request<Stored<ProjectWorkRun>>('/work/' + run.value.id + '/' + action, 'POST', { revision: run.revision });
-      await reload(); setSelected(r.value.id); if (action === 'apply') onApplied();
+      if (action === 'step') {
+        stopRequested.current = false; setActiveRun(run.value.id); stepController.current = new AbortController();
+      }
+      try {
+        const r = await request<Stored<ProjectWorkRun>>('/work/' + run.value.id + '/' + action, 'POST', { revision: run.revision },
+          action === 'step' ? stepController.current?.signal : undefined);
+        await reload(); setSelected(r.value.id); if (action === 'apply') onApplied();
+      } catch (e) {
+        if (!(action === 'step' && stepController.current?.signal.aborted)) throw e;
+        await reload();
+      } finally { if (action === 'step') { stepController.current = null; setActiveRun(null); } }
     });
   };
   const advance = () => {
     if (!run) return;
     void perform(async () => {
       let r = run;
-      while (['brainstorm', 'consult', 'create', 'review', 'decide', 'acceptance-review', 'acceptance-decide'].includes(r.value.phase)) {
-        r = await request<Stored<ProjectWorkRun>>('/work/' + r.value.id + '/step', 'POST', { revision: r.revision });
-        setRuns(old => old.map(x => x.value.id === r.value.id ? r : x));
-      }
-      await reload();
+      stopRequested.current = false; setActiveRun(r.value.id); stepController.current = new AbortController();
+      try {
+        while (!stopRequested.current && ['brainstorm', 'consult', 'create', 'review', 'decide', 'acceptance-review', 'acceptance-decide'].includes(r.value.phase)) {
+          r = await request<Stored<ProjectWorkRun>>('/work/' + r.value.id + '/step', 'POST', { revision: r.revision }, stepController.current.signal);
+          setRuns(old => old.map(x => x.value.id === r.value.id ? r : x));
+        }
+        await reload();
+      } catch (e) {
+        if (!stepController.current?.signal.aborted) throw e;
+        await reload();
+      } finally { stepController.current = null; setActiveRun(null); }
     });
+  };
+  const interrupt = async () => {
+    if (!run) return;
+    if (!activeRun) { act('cancel'); return; }
+    stopRequested.current = true;
+    setError('');
+    try {
+      // The step may have completed since the last render. Read its current revision.
+      const current = await request<Stored<ProjectWorkRun>>('/work/' + run.value.id);
+      if (!['applied', 'cancelled'].includes(current.value.phase))
+        await request('/work/' + run.value.id + '/cancel', 'POST', { revision: current.revision });
+      stepController.current?.abort();
+      await reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Cancellation failed');
+      stopRequested.current = false;
+    }
   };
   const fork = () => {
     if (!run || forkRound === null) return;
@@ -258,7 +293,8 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
           <Button disabled={busy} onClick={() => act('step')}>{tr('Next step', 'Prossimo passo')}</Button>
           <Button variant="secondary" disabled={busy} onClick={advance}>{tr('Run to decision', 'Esegui fino alla decisione')}</Button></>}
         {run.value.phase === 'awaiting-approval' && <Button disabled={busy} onClick={() => act('apply')}>{tr('Apply candidate', 'Applica proposta')}</Button>}
-        {!['applied', 'cancelled'].includes(run.value.phase) && <Button variant="ghost" disabled={busy} onClick={() => act('cancel')}>{tr('Cancel run', 'Annulla esecuzione')}</Button>}
+        {!['applied', 'cancelled'].includes(run.value.phase) && <Button variant="ghost"
+          disabled={(busy && activeRun !== run.value.id) || !!running} onClick={() => void interrupt()}>{tr('Cancel run', 'Annulla esecuzione')}</Button>}
       </div>
       {run.value.phase === 'awaiting-choice' && <ProjectChoices key={run.value.id + ':' + run.value.round}
         run={run} italian={italian} disabled={busy || !!running} onResolve={selections => void perform(async () => {

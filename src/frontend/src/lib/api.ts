@@ -82,10 +82,10 @@ function authorization(): string {
   return tokenBase === base || (tokenBase === null && base === '')
     ? sessionStorage.getItem('factory-token') ?? '' : '';
 }
-export async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const token = authorization();
   const response = await fetch(apiBase() + '/api' + path, {
-    method, headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    method, signal, headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {})
   });
   if (!response.ok) {

@@ -206,7 +206,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         var key = id.ToString();
         var old = await store.Get<WorkLease>("editorial-lease", key, ct);
         if (old is not null && old.Value.Until > DateTimeOffset.UtcNow)
-            throw new DomainException("This work run is busy. Retry shortly.");
+            throw new ConcurrencyException();
         var lease = new WorkLease(Guid.NewGuid(), DateTimeOffset.UtcNow.AddMinutes(5));
         return (lease, await store.Save("editorial-lease", key, lease, old?.Revision ?? 0, ct));
     }
@@ -336,9 +336,13 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         };
     }
 
-    public async Task<Stored<ProjectWorkRun>> Step(Guid id, long revision, CancellationToken ct)
+    public async Task<Stored<ProjectWorkRun>> Step(Guid id, long revision, CancellationToken ct, Guid? pilotLease = null)
     {
+        var requestToken = ct;
         var lease = await Acquire(id, ct);
+        await using var interruption = new OperationInterruption(ct, async token =>
+            (await Get(id, token)).Value.Phase == "cancelled");
+        ct = interruption.Token;
         try
         {
             var item = await Get(id, ct); var r = item.Value;
@@ -506,7 +510,20 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             if (history.Length == 0 || history[^1].Guidance.Revision != used.Revision)
                 history = [.. history, new(r.Calls + 1, r.Phase, r.Round, used)];
             next = next with { GuidanceHistory = history };
+            ct.ThrowIfCancellationRequested();
+            if (pilotLease is Guid owner)
+            {
+                var pilot = await store.Get<AutopilotSession>("autopilot", r.ProjectId.ToString(), ct);
+                if (pilot?.Value.Status != "running" || pilot.Value.Lease != owner) throw new ConcurrencyException();
+            }
             return new(next, await store.Save("editorial-run", id.ToString(), next, revision, ct));
+        }
+        catch (Exception ex) when (!requestToken.IsCancellationRequested &&
+            (ex is OperationCanceledException or ConcurrencyException))
+        {
+            var current = await Get(id, requestToken);
+            if (current.Value.Phase == "cancelled") return current;
+            throw;
         }
         finally { await Release(id, lease); }
     }
@@ -623,6 +640,15 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
     }
     public async Task<Stored<ProjectWorkRun>> Cancel(Guid id, long revision, CancellationToken ct)
     {
+        // Runnable phases can be cancelled while a step holds the lease.
+        // The revision check prevents the in-flight step from overwriting this state.
+        var current = await Get(id, ct);
+        if (current.Revision != revision) throw new ConcurrencyException();
+        if (current.Value.Phase is "brainstorm" or "consult" or "create" or "review" or "decide" or "acceptance-review" or "acceptance-decide")
+        {
+            var cancelled = current.Value with { Phase = "cancelled" };
+            return new(cancelled, await store.Save("editorial-run", id.ToString(), cancelled, revision, ct));
+        }
         var lease = await Acquire(id, ct);
         try
         {
