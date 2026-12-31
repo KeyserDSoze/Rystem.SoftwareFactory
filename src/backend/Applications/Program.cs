@@ -74,6 +74,7 @@ builder.Services.AddHttpClient("research-search", c => c.Timeout = TimeSpan.From
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<ProjectMerges>();
 builder.Services.AddScoped<DesignMerges>();
+builder.Services.AddScoped<VersionReview>();
 var origins = (builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
     .Where(x => !string.IsNullOrWhiteSpace(x)).ToArray();
 foreach (var origin in origins)
@@ -163,6 +164,12 @@ api.MapPost("/projects/{id:guid}/merge", (Guid id, MergeApplyRequest r, ProjectM
     m.Apply(id, r.Revision, r.SourceId, r.SourceRevision, r.Resolutions, ct));
 api.MapGet("/projects/{id:guid}/versions", (Guid id, FactoryService s, CancellationToken ct) => s.Versions(id, ct));
 api.MapGet("/projects/{id:guid}/versions/{revision:long}", (Guid id, long revision, FactoryService s, CancellationToken ct) => s.Version(id, revision, ct));
+api.MapGet("/projects/{id:guid}/version-comparison", (Guid id, long from, long to, VersionReview r, CancellationToken ct) => r.Compare(id, from, to, ct));
+api.MapGet("/projects/{id:guid}/version-comparison/proposals", (Guid id, VersionReview r, CancellationToken ct) => r.Proposals(id, ct));
+api.MapPost("/projects/{id:guid}/version-comparison/explain", (Guid id, VersionExplainRequest r, VersionReview v, CancellationToken ct) =>
+    v.Explain(id, r.Revision, r.From, r.To, r.Path, r.Instructions, ct));
+api.MapPost("/projects/{id:guid}/version-comparison/regenerate", (Guid id, VersionRegenerateRequest r, VersionReview v, CancellationToken ct) =>
+    v.Regenerate(id, r.Revision, r.From, r.Path, r.Instructions, ct));
 api.MapPost("/projects/{id:guid}/versions/{target:long}/restore", async (Guid id, long target, RevisionRequest r, FactoryService s, Autopilot p, CancellationToken ct) =>
 {
     if ((await p.Get(id, ct))?.Value.Status is "running" or "waiting")
@@ -543,6 +550,8 @@ public sealed record GuidanceRequest(string Text, long Revision);
 
 public sealed record ResearchSearchRequest(string Query);
 public sealed record ResearchPageRequest(string Url);
+public sealed record VersionExplainRequest(long Revision, long From, long To, string? Path, string Instructions);
+public sealed record VersionRegenerateRequest(long Revision, long From, string Path, string Instructions);
 public sealed record ResolveResearchRequest(long Revision, bool Approve, string? Finding, ResearchSource[]? Sources, string Reason, bool VerifySources = false);
 
 public sealed record DesignMergeRequest(long Revision, Guid SourceId, long SourceRevision, DesignResolution[] Resolutions, string? OrderChoice, string? PlatformChoice = null);

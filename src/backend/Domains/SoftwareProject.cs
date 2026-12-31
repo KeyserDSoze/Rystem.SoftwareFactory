@@ -209,6 +209,21 @@ public sealed record SoftwareProject(
             stage == ProjectStage.CodeReady ? updated with { Green = null } : updated;
     }
 
+    // A reviewed file can be reopened explicitly. Test changes invalidate red and green
+    // evidence; implementation changes retain red evidence and invalidate green.
+    public SoftwareProject RegenerateArtifact(Artifact artifact)
+    {
+        if (artifact is null || artifact.Content is null || artifact.Content.Length is < 1 or > 150_000)
+            throw new DomainException("Provide a bounded artifact.");
+        Artifact.ValidatePath(artifact.Path);
+        if (!Artifacts.Any(a => a.Path == artifact.Path)) throw new DomainException("Select an existing artifact.");
+        if (artifact.Path.StartsWith("tests/", StringComparison.Ordinal) && (int)Stage >= (int)ProjectStage.ScriptApproved)
+            return Replace([artifact], "tests/", ProjectStage.TestsReady) with { Red = null, Green = null, Review = null };
+        if (artifact.Path.StartsWith("src/", StringComparison.Ordinal) && (int)Stage >= (int)ProjectStage.RedVerified && Red is { Passed: false })
+            return Replace([artifact], "src/", ProjectStage.CodeReady) with { Green = null, Review = null };
+        throw new DomainException("Regeneration requires a test or implementation file at a compatible stage.");
+    }
+
     private SoftwareProject Replace(Artifact[] artifacts, string prefix, ProjectStage stage)
     {
         if (artifacts is null || artifacts.Length == 0) throw new DomainException("Artifacts are required.");

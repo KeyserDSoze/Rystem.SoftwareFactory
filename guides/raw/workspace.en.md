@@ -273,3 +273,13 @@ topic, state and reason. Apply or reject the proposal. Undo removes an applied
 note from future context. Work verdicts stay unchanged.
 
 ![Project decision proposal](../images/copilot-project-decision-en.png)
+
+## Assisted version review
+
+In Version history select a starting revision and a comparison revision.
+Choose a changed file to inspect both versions. Enter instructions to request
+an AI explanation or propose regeneration of an eligible test or source file.
+Review the proposal before applying it. Verification must be repeated after
+changes. Stop Autopilot before applying or undoing.
+
+![Version review](../images/version-review-en.png)

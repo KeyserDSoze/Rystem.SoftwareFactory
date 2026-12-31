@@ -10,7 +10,8 @@ public sealed record CopilotMessage(string Role, string Text, string[] Tools, Gu
 public sealed record CopilotSession(Guid Id, string Page, Guid? ProjectId, CopilotMessage[] Messages, DateTimeOffset UpdatedAt,
     string? EarlierSummary = null);
 public sealed record CopilotProposal(Guid Id, Guid ProjectId, long BaseRevision, SoftwareProject Before,
-    SoftwareProject After, string Description, string Status, long? AppliedRevision);
+    SoftwareProject After, string Description, string Status, long? AppliedRevision,
+    string? Origin = null, string? OriginPath = null, DateTimeOffset? CreatedAt = null);
 public sealed record GuidanceProposal(Guid Id, Guid ProjectId, long BaseRevision, ProjectGuidance Before,
     ProjectGuidance After, string Status, long? AppliedRevision = null);
 public sealed record AnnotationProposal(Guid Id, Guid ProjectId, long ProjectRevision, AnnotationAnchor Anchor, string Body,
@@ -1165,7 +1166,7 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         }
         if ((undo && proposal.Status != "applied") || (!undo && proposal.Status != "pending"))
             throw new DomainException("This proposal cannot be changed.");
-        if ((await autopilot.Get(proposal.ProjectId, ct))?.Value.Status == "running")
+        if ((await autopilot.Get(proposal.ProjectId, ct))?.Value.Status is "running" or "waiting")
             throw new DomainException("Stop autopilot before applying or undoing a proposal.");
         var expected = undo ? proposal.AppliedRevision!.Value : proposal.BaseRevision;
         var updated = await factory.Change(proposal.ProjectId, expected, _ => undo ? proposal.Before : proposal.After, ct);

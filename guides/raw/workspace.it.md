@@ -279,3 +279,13 @@ la proposta. Annulla rimuove la nota dal contesto futuro. Gli esiti delle
 esecuzioni restano invariati.
 
 ![Proposta di decisione](../images/copilot-project-decision-it.png)
+
+## Confronto assistito delle versioni
+
+In Cronologia versioni scegli una revisione iniziale e una di confronto.
+Seleziona un file modificato per vedere entrambe le versioni. Scrivi le
+istruzioni per chiedere una spiegazione AI o proporre la rigenerazione di un
+file di test o codice compatibile. Controlla la proposta prima di applicarla.
+Ripeti le verifiche dopo le modifiche. Ferma l’autopilot prima di applicare o annullare.
+
+![Confronto versioni](../images/version-review-it.png)

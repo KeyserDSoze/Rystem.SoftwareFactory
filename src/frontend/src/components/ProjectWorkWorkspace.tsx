@@ -5,6 +5,7 @@ import { SourceDiscovery, type Source } from './SourceDiscovery';
 import { ProjectTeamSelector } from './ProjectTeamSelector';
 import { ProjectStakeholderEditor } from './ProjectStakeholderEditor';
 import { ProjectGuidanceEditor } from './ProjectGuidanceEditor';
+import { VersionAssistant } from './VersionAssistant';
 import { Input, Textarea } from './ui/input';
 
 const kinds: ProjectWorkKind[] = ['design', 'scaffold', 'tests', 'code', 'review'];
@@ -421,18 +422,22 @@ export function VersionHistory({ project, revision, busyWithAutopilot, italian, 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const base = '/projects/' + project.id + '/versions';
+  const selectionRequest = useRef(0);
   useEffect(() => {
     let active = true;
+    selectionRequest.current++;
     setSnapshot(null); setTarget(''); setFile('');
     void request<typeof versions>(base).then(v => { if (active) setVersions(v); })
       .catch(e => { if (active) setError(String(e.message ?? e)); });
     return () => { active = false; };
   }, [base, revision]);
   const choose = async (value: string) => {
+    const requestId = ++selectionRequest.current;
     setTarget(value); setSnapshot(null); setFile(''); setError('');
     if (!value) return;
-    try { setSnapshot((await request<{ project: Project }>(base + '/' + value)).project); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Version unavailable.'); }
+    try { const result = await request<{ project: Project }>(base + '/' + value);
+      if (requestId === selectionRequest.current) setSnapshot(result.project); }
+    catch (e) { if (requestId === selectionRequest.current) setError(e instanceof Error ? e.message : 'Version unavailable.'); }
   };
   const restore = async () => {
     if (!target || !window.confirm(tr('Restore this project version? The current version will be saved.', 'Ripristinare questa versione? La versione corrente verrà conservata.'))) return;
@@ -457,6 +462,9 @@ export function VersionHistory({ project, revision, busyWithAutopilot, italian, 
       <details open><summary>{tr('Changes from snapshot to current', 'Modifiche dalla versione alla corrente')}</summary><pre>{comparison(before, after)}</pre></details>
       <Button variant="secondary" disabled={busy || busyWithAutopilot} onClick={() => void restore()}>{tr('Restore version', 'Ripristina versione')}</Button>
     </>}
+    <VersionAssistant projectId={project.id} revision={revision} current={project} starting={snapshot}
+      from={target ? Number(target) : null} versions={versions} italian={italian} blocked={busyWithAutopilot}
+      onChanged={onRestored}/>
     {error && <p role="alert">{error}</p>}
   </section>;
 }
