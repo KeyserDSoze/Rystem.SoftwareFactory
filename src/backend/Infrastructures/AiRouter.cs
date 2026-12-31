@@ -59,6 +59,7 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
         public string Status = "configuration";
         public bool Sent, Retryable;
         public int Estimate;
+        public string EstimateMethod = "characters";
         public int? InputTokens, OutputTokens;
         public double? Cost;
         public TimeSpan Delay;
@@ -124,7 +125,7 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
                         long duration = Environment.TickCount64 - attempt.Started;
                         if (attempt.UsageId is Guid usageId)
                             await Record(new(usageId, task, integration.Id, integration.Model, attempt.Status, attempt.At,
-                                duration, attempt.Estimate, attempt.InputTokens, attempt.OutputTokens, attempt.Cost, trace.Id, targetIndex, index, "stream"));
+                                duration, attempt.Estimate, attempt.InputTokens, attempt.OutputTokens, attempt.Cost, trace.Id, targetIndex, index, "stream", attempt.EstimateMethod));
                         await trace.Attempt(new(attempt.UsageId, targetIndex, index, integration.Id, integration.Model,
                             integration.Provider, attempt.Status, attempt.Sent, retry, attempt.At, duration));
                     }
@@ -157,8 +158,11 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
         var secret = config[$"Ai:Secrets:{integration.SecretId}"];
         if (uri.Scheme != "https" || !allowed.Contains(uri.Host, StringComparer.OrdinalIgnoreCase) || string.IsNullOrEmpty(secret))
             throw new DomainException("The streaming endpoint or credential is not configured.");
-        int estimate = Math.Max(1, (JsonSerializer.Serialize(messages).Length + JsonSerializer.Serialize(tools).Length + 3) / 4);
-        if (integration.MaxInputTokens is int max && estimate > max) throw new DomainException("The streaming context exceeds the configured limit.");
+        var estimate = ModelTokenCounter.Chat(integration, messages, tools);
+        var history = (await store.List<AiUsage>("ai-usage", ct)).Select(x => x.Value);
+        if (integration.MaxInputTokens is int max &&
+            AiTokenEstimate.Calibrate(estimate.Tokens, history, integration.Id, integration.Model, estimate.Method) > max)
+            throw new DomainException("The streaming context exceeds the configured limit.");
         using var request = new HttpRequestMessage(HttpMethod.Post, uri);
         if (integration.Provider == "azure-openai") request.Headers.Add("api-key", secret);
         else request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
@@ -168,7 +172,8 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
         if (integration.MaxOutputTokens is int limit) body["max_tokens"] = limit;
         request.Content = JsonContent.Create(body);
         attempt.UsageId = Guid.NewGuid();
-        attempt.Estimate = estimate;
+        attempt.Estimate = estimate.Tokens;
+        attempt.EstimateMethod = estimate.Method;
         attempt.Status = "provider-error";
         var content = new System.Text.StringBuilder();
         var calls = new SortedDictionary<int, (System.Text.StringBuilder Id, System.Text.StringBuilder Name, System.Text.StringBuilder Args)>();
@@ -280,8 +285,8 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
         var secret = config[$"Ai:Secrets:{integration.SecretId}"];
         if (uri.Scheme != "https" || !allowed.Contains(uri.Host, StringComparer.OrdinalIgnoreCase) || string.IsNullOrEmpty(secret))
             throw new DomainException("Embedding endpoint or credential is not configured.");
-        int estimate = System.Text.Encoding.UTF8.GetByteCount(string.Join("\n", texts));
-        if (integration.MaxInputTokens is int max && estimate > max) throw new DomainException("Embedding batch exceeds the input limit.");
+        var estimate = ModelTokenCounter.Embedding(integration, texts);
+        if (integration.MaxInputTokens is int max && estimate.Tokens > max) throw new DomainException("Embedding batch exceeds the input limit.");
         using var request = new HttpRequestMessage(HttpMethod.Post, uri);
         if (integration.Provider == "azure-openai") request.Headers.Add("api-key", secret);
         else request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
@@ -311,7 +316,7 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
             if (ct.IsCancellationRequested && status != "succeeded") status = "cancelled";
             var duration = Environment.TickCount64 - started;
             await Record(new(usageId, "embedding", integration.Id, integration.EmbeddingModel!, status, at,
-                duration, estimate, tokens, null, cost, trace.Id, 0, 0, "embedding"));
+                duration, estimate.Tokens, tokens, null, cost, trace.Id, 0, 0, "embedding", estimate.Method));
             await trace.Attempt(new(usageId, 0, 0, integration.Id, integration.EmbeddingModel!, integration.Provider,
                 status, sent, false, at, duration));
         }
@@ -339,8 +344,6 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
         if (!settings.Routes.TryGetValue(task, out var targets) || targets.Length == 0)
             throw new DomainException($"Configure an AI route for {task} first.");
         var allowed = config.GetSection("Ai:AllowedHosts").Get<string[]>() ?? ["api.openai.com"];
-        var estimate = Math.Max(1, (JsonSerializer.Serialize(messages).Length +
-            (tools is null ? 0 : JsonSerializer.Serialize(tools).Length) + 3) / 4);
         var history = (await store.List<AiUsage>("ai-usage", ct)).Select(x => x.Value).ToArray();
         for (int targetIndex = 0; targetIndex < targets.Length; targetIndex++)
         {
@@ -352,6 +355,7 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
                     "unsupported-tools", false, false, DateTimeOffset.UtcNow, 0));
                 continue;
             }
+            var estimate = ModelTokenCounter.Chat(integration, messages, tools);
             for (var attempt = 0; attempt <= integration.MaxRetries; attempt++)
             {
                 var usageId = Guid.NewGuid();
@@ -365,7 +369,7 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
                 var delay = TimeSpan.FromMilliseconds(250 * (1 << attempt));
                 try
                 {
-                    if (integration.MaxInputTokens is int max && AiTokenEstimate.Calibrate(estimate, history, integration.Id, integration.Model) > max) { status = "context-limit"; break; }
+                    if (integration.MaxInputTokens is int max && AiTokenEstimate.Calibrate(estimate.Tokens, history, integration.Id, integration.Model, estimate.Method) > max) { status = "context-limit"; break; }
                     var root = integration.BaseUrl.TrimEnd('/');
                     var uri = integration.Provider == "azure-openai"
                         ? new Uri(root + "/openai/deployments/" + Uri.EscapeDataString(integration.Model) +
@@ -460,8 +464,8 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
                     var duration = Environment.TickCount64 - started;
                     var at = DateTimeOffset.UtcNow;
                     await Record(new(usageId, task, integration.Id, integration.Model, status, at,
-                        duration, estimate, inputTokens, outputTokens, cost, trace.Id, targetIndex, attempt,
-                        tools is null ? "text" : "tools"));
+                        duration, estimate.Tokens, inputTokens, outputTokens, cost, trace.Id, targetIndex, attempt,
+                        tools is null ? "text" : "tools", estimate.Method));
                     await trace.Attempt(new(usageId, targetIndex, attempt, integration.Id, integration.Model, integration.Provider,
                         status, sent, retry && attempt < integration.MaxRetries && !ct.IsCancellationRequested, at, duration));
                 }

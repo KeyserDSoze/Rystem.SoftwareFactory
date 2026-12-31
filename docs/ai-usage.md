@@ -20,10 +20,10 @@ skipped for Azure. An optional tool check sends a small paid chat request.
 A tool is confirmed only when the model actually returns the expected call.
 The checks do not change routing or enable features automatically.
 
-Context estimates use a character heuristic calibrated against up to 20 recent
-successful requests for the same integration and model. At least three samples
-are required. The maximum observed ratio is bounded between 1 and 4. Provider
-tokenization can still differ. Configured token limits remain operator-managed.
+The router uses local model vocabularies for supported models, with optional
+per-integration overrides. Chat framing remains estimated. Calibration
+uses matching estimation methods and recent successful usage. See
+[model token estimates](model-tokenizers.md).
 
 ## Project checkpoints
 

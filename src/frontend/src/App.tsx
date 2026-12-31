@@ -530,6 +530,14 @@ export default function App() {
                 integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, streamingTools: e.target.checked } : x) })}/>
                 {lang === 'it' ? 'Streaming strumenti nativo' : 'Native tool streaming'}</label>
               <label>{lang === 'it' ? 'Modello embedding' : 'Embedding model'}<Input value={i.embeddingModel ?? ''} onChange={e => editSettings({ ...settings.value, integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, embeddingModel: e.target.value || null } : x) })}/></label>
+              {(['tokenizerEncoding', 'embeddingTokenizerEncoding'] as const).map(field => <label key={field}>
+                {field === 'tokenizerEncoding' ? lang === 'it' ? 'Tokenizer chat' : 'Chat tokenizer' : lang === 'it' ? 'Tokenizer embedding' : 'Embedding tokenizer'}
+                <select className="ui-input" value={i[field] ?? ''} onChange={e => editSettings({ ...settings.value,
+                  integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, [field]: e.target.value || null } : x) })}>
+                  <option value="">{lang === 'it' ? 'Automatico' : 'Automatic'}</option>
+                  <option value="o200k_base">o200k_base</option><option value="cl100k_base">cl100k_base</option>
+                  <option value="characters">{lang === 'it' ? 'Stima di fallback' : 'Fallback estimate'}</option>
+                </select></label>)}
               <label>API version (Azure)<Input value={i.apiVersion ?? ''} onChange={e => editSettings({ ...settings.value, integrations: settings.value.integrations.map((x, k) => k === index ? { ...x, apiVersion: e.target.value } : x) })}/></label>
               {(['maxRetries', 'maxInputTokens', 'maxOutputTokens', 'inputPricePerMillion', 'outputPricePerMillion', 'embeddingPricePerMillion'] as const).map(field => <label key={field}>{field}
                 <Input type="number" min={0} step="any" value={i[field] ?? ''} onChange={e => editSettings({ ...settings.value,

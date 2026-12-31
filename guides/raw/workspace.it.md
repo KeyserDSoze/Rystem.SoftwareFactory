@@ -332,3 +332,12 @@ pertinenza, attualità e riscontro, seleziona le fonti di confronto e motiva
 il giudizio. Il salvataggio non approva la conclusione.
 
 ![Valutazione attendibilità fonte](../images/research-assessment-it.png)
+
+## Tokenizer dei modelli
+
+Nelle impostazioni scegli separatamente i tokenizer per chat ed embedding.
+La modalità automatica riconosce alcuni modelli. Per un deployment personalizzato
+seleziona la codifica corrispondente se la conosci. L’utilizzo mostra il metodo
+di stima. La struttura dei messaggi resta stimata.
+
+![Model tokenizers / Tokenizer dei modelli](../images/model-tokenizers-it.png)

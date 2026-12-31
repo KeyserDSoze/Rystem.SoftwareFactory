@@ -12,7 +12,8 @@ export type Suite = { id: string; name: string };
 export type Settings = {
   language: string;
   integrations: { id: string; baseUrl: string; model: string; secretId: string; provider?: string; apiVersion?: string | null;
-    maxRetries?: number; nativeTools?: boolean; maxInputTokens?: number | null; maxOutputTokens?: number | null; inputPricePerMillion?: number | null; outputPricePerMillion?: number | null; embeddingModel?: string | null; embeddingPricePerMillion?: number | null; streamingTools?: boolean }[];
+    maxRetries?: number; nativeTools?: boolean; maxInputTokens?: number | null; maxOutputTokens?: number | null; inputPricePerMillion?: number | null; outputPricePerMillion?: number | null; embeddingModel?: string | null; embeddingPricePerMillion?: number | null; streamingTools?: boolean;
+    tokenizerEncoding?: string | null; embeddingTokenizerEncoding?: string | null }[];
   routes: Record<string, { integrationId: string }[]>;
   roles: { id: string; instructions: string; task: string; targets?: { integrationId: string }[]; includeInDefaultSquads?: boolean }[];
   squads?: { id: string; task: string; roleIds: string[]; rounds: number }[] | null;

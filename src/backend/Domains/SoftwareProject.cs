@@ -259,7 +259,11 @@ public sealed record SoftwareSuite(Guid Id, string Name)
 public sealed record AiIntegration(string Id, string BaseUrl, string Model, string SecretId,
     string Provider = "openai-compatible", string? ApiVersion = null, int? MaxInputTokens = null,
     int? MaxOutputTokens = null, double? InputPricePerMillion = null, double? OutputPricePerMillion = null, int MaxRetries = 0, bool NativeTools = false,
-    string? EmbeddingModel = null, double? EmbeddingPricePerMillion = null, bool StreamingTools = false);
+    string? EmbeddingModel = null, double? EmbeddingPricePerMillion = null, bool StreamingTools = false,
+    string? TokenizerEncoding = null, string? EmbeddingTokenizerEncoding = null)
+{
+    public static bool ValidEncoding(string? value) => value is null or "cl100k_base" or "o200k_base" or "characters";
+}
 public sealed record RouteTarget(string IntegrationId);
 public sealed record RoleProfile(string Id, string Instructions, string Task, RouteTarget[]? Targets = null,
     bool IncludeInDefaultSquads = true);
@@ -312,6 +316,7 @@ public sealed record FactorySettings(
                 (integration.Provider == "azure-openai" && string.IsNullOrWhiteSpace(integration.ApiVersion)) ||
                 (integration.EmbeddingModel is not null && (string.IsNullOrWhiteSpace(integration.EmbeddingModel) || integration.EmbeddingModel.Length > 200)) ||
                 integration.EmbeddingPricePerMillion is double ep && (!double.IsFinite(ep) || ep is < 0 or > 100000) ||
+                !AiIntegration.ValidEncoding(integration.TokenizerEncoding) || !AiIntegration.ValidEncoding(integration.EmbeddingTokenizerEncoding) ||
                 integration.MaxRetries is < 0 or > 3 || integration.MaxInputTokens is <= 0 or > 10_000_000 || integration.MaxOutputTokens is <= 0 or > 1_000_000 ||
                 integration.InputPricePerMillion is double ip && (!double.IsFinite(ip) || ip is < 0 or > 100_000) ||
                 integration.OutputPricePerMillion is double op && (!double.IsFinite(op) || op is < 0 or > 100_000) ||

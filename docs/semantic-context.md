@@ -25,3 +25,5 @@ work runs use local context only to avoid unaccounted embedding requests.
 Embeddings and their snippets are stored with project access controls. Provider
 usage is recorded when reported, with optional embedding pricing in settings.
 The index uses cosine similarity and does not search arbitrary repositories.
+
+See [model token estimates](model-tokenizers.md) for embedding input limits.

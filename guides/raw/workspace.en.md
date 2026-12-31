@@ -326,3 +326,12 @@ currency and corroboration, select comparison sources and record your reason.
 The verdict is a reviewer judgment. Saving it does not approve the finding.
 
 ![Source reliability assessment](../images/research-assessment-en.png)
+
+## Model tokenizers
+
+In Settings, choose chat and embedding tokenizers independently. Automatic
+recognizes selected model names. For a custom deployment, select the matching
+encoding when known. Usage shows the estimation method. Chat framing remains
+an estimate.
+
+![Model tokenizers / Tokenizer dei modelli](../images/model-tokenizers-en.png)

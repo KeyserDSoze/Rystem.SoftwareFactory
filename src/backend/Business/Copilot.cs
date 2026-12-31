@@ -592,7 +592,8 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
             integrations = integrations.Skip(offset).Take(pageSize).Select(i => new
             {
                 i.Id, i.Model, i.Provider, i.NativeTools, i.StreamingTools, i.MaxRetries, i.MaxInputTokens,
-                i.MaxOutputTokens, i.InputPricePerMillion, i.OutputPricePerMillion, i.EmbeddingModel, i.EmbeddingPricePerMillion
+                i.MaxOutputTokens, i.InputPricePerMillion, i.OutputPricePerMillion, i.EmbeddingModel, i.EmbeddingPricePerMillion,
+                i.TokenizerEncoding, i.EmbeddingTokenizerEncoding
             }),
             nextOffset = offset < integrations.Length - pageSize ? offset + pageSize : (int?)null,
             roleTargets = roleTargets.Skip(roleOffset).Take(pageSize),

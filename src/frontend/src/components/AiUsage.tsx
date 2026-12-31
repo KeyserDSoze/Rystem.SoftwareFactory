@@ -5,7 +5,7 @@ import { AiHistoryRetention } from './AiHistoryRetention';
 
 type Usage = { id: string; task: string; integrationId: string; model: string; status: string; at: string;
   durationMs: number; estimatedInputTokens: number; inputTokens: number | null; outputTokens: number | null; estimatedCostUsd: number | null;
-  requestId?: string | null; targetIndex?: number | null; attemptIndex?: number | null; mode?: string | null };
+  requestId?: string | null; targetIndex?: number | null; attemptIndex?: number | null; mode?: string | null; estimateMethod?: string | null };
 type Trace = { id: string; task: string; mode: string; startedAt: string; finishedAt: string | null; status: string;
   lastHeartbeatAt?: string | null; recoveredAt?: string | null;
   pendingAttempt?: { usageId: string; targetIndex: number; attemptIndex: number; integrationId: string; model: string; startedAt: string } | null;
@@ -80,6 +80,7 @@ export function AiUsagePanel({ connected, italian, focusedId, onClearFocus }: {
       <p>{focusedId}</p>
       {focused && <><p>{focused.task} · {focused.integrationId} · {focused.model}</p>
         <p>{focused.status} · {focused.inputTokens ?? '?'} / {focused.outputTokens ?? '?'} tokens</p>
+        <p>{tr('Estimated input', 'Input stimato')} · {focused.estimatedInputTokens} · {focused.estimateMethod ?? 'characters'}</p>
         <p>{focused.durationMs} ms{focused.estimatedCostUsd !== null && ' · USD ' + focused.estimatedCostUsd.toFixed(4)}</p>
         {focused.requestId && <p>{tr('Request', 'Richiesta')} · {focused.requestId}</p>}</>}
       {focusedTrace && <TraceDetails trace={focusedTrace} italian={italian} />}
@@ -93,6 +94,7 @@ export function AiUsagePanel({ connected, italian, focusedId, onClearFocus }: {
     <details><summary>{tr('Attempts', 'Tentativi')}</summary>
       {rows.map(r => <p key={r.id}>{new Date(r.at).toLocaleString()} · {r.task} · {r.integrationId} / {r.model} · {r.status} ·
         {' '}{r.inputTokens ?? '?'} / {r.outputTokens ?? '?'} tokens · {r.durationMs} ms
+        {' · '}{tr('Input estimate', 'Stima input')} {r.estimatedInputTokens} ({r.estimateMethod ?? 'characters'})
         {r.estimatedCostUsd !== null && ' · USD ' + r.estimatedCostUsd.toFixed(4)}</p>)}
     </details>
     <details><summary>{tr('Request traces', 'Tracce delle richieste')}</summary>

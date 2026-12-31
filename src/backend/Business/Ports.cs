@@ -18,7 +18,7 @@ public sealed class ConcurrencyException() : Exception("The document changed. Re
 
 public sealed record AiUsage(Guid Id, string Task, string IntegrationId, string Model, string Status,
     DateTimeOffset At, long DurationMs, int EstimatedInputTokens, int? InputTokens, int? OutputTokens, double? EstimatedCostUsd,
-    Guid? RequestId = null, int? TargetIndex = null, int? AttemptIndex = null, string? Mode = null);
+    Guid? RequestId = null, int? TargetIndex = null, int? AttemptIndex = null, string? Mode = null, string? EstimateMethod = null);
 
 public sealed record AiRouteAttempt(Guid? UsageId, int TargetIndex, int AttemptIndex, string IntegrationId,
     string Model, string Provider, string Status, bool Sent, bool RetryScheduled, DateTimeOffset At, long DurationMs);
