@@ -185,3 +185,12 @@ proposta. Annulla ripristina il testo precedente se non ci sono altre modifiche.
 La nuova guida viene usata dal prossimo passo di lavoro.
 
 ![Proposta della guida con Copilot](../images/copilot-guidance-it.png)
+
+## Proposte per le squadre con Copilot
+
+Chiedi a Copilot di cambiare un preset delle squadre del progetto. Apri
+Anteprima modifiche per confrontare le attività selezionate. Applica o rifiuta
+la proposta. Annulla è disponibile fino alla modifica successiva. Le esecuzioni
+esistenti mantengono la squadra originale.
+
+![Proposta per la squadra del progetto](../images/copilot-team-selection-it.png)

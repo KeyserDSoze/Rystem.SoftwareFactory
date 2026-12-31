@@ -13,6 +13,8 @@ public sealed record CopilotProposal(Guid Id, Guid ProjectId, long BaseRevision,
     SoftwareProject After, string Description, string Status, long? AppliedRevision);
 public sealed record GuidanceProposal(Guid Id, Guid ProjectId, long BaseRevision, ProjectGuidance Before,
     ProjectGuidance After, string Status, long? AppliedRevision = null);
+public sealed record TeamSelectionProposal(Guid Id, Guid ProjectId, long BaseRevision, ProjectTeamSelection Before,
+    ProjectTeamSelection After, string Status, long? AppliedRevision = null);
 public sealed record TeamProposal(Guid Id, long BaseRevision, FactorySettings Before, FactorySettings After,
     string Status, long? AppliedRevision);
 public sealed record ArtifactChange(string Path, string? Before, string After);
@@ -38,6 +40,9 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         new("project_flows", "project", "Read feature acceptance criteria and test flows.", "{}"),
         new("read_artifact", "project", "Read one artifact from the selected project.", "{\"path\":\"src/...\"}"),
         new("verification_results", "quality", "Read verification jobs for the selected project.", "{}"),
+        new("project_team_selection", "project", "Read project team preset selections, available presets and effective profiles.", "{}"),
+        new("propose_project_team", "project", "Propose project team preset selections by activity. Omit an activity to use the global default. An empty map clears all selections.",
+            "{\"presetIds\":{\"design\":\"preset-id\"}}", true),
         new("project_guidance", "project", "Read the standing project guidance and its revision.", "{}"),
         new("propose_guidance", "project", "Propose replacement project guidance for user approval. An empty text clears it.", "{\"text\":\"Project preferences\"}", true),
         new("autopilot_plan", "project", "Read autopilot task plans, current session options and status.", "{}"),
@@ -165,6 +170,24 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
                 return ("Update roles and squads", team.Id);
             case "verification_results":
                 return (Encode(await queue.ForProject(id!.Value, ct)), null);
+            case "project_team_selection":
+                var selection = await new ProjectTeamAssignments(store, factory).Get(id!.Value, ct);
+                var teamSettings = (await factory.Settings(ct)).Value;
+                return (Encode(new { selection, presets = (teamSettings.ProjectTeamPresets ?? []).Select(p => new { p.Id, p.Name, p.Kind, p.BaseId,
+                    profile = ProjectTeamPresetRules.Resolve(teamSettings, p.Kind, p.Id) }),
+                    defaults = teamSettings.ProjectTeamDefaults }), null);
+            case "propose_project_team":
+                if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("presetIds", out var presetIds) ||
+                    presetIds.ValueKind != JsonValueKind.Object)
+                    throw new DomainException("Preset selections are required.");
+                var proposedSelection = new ProjectTeamSelection(Parse<Dictionary<string, string>>(presetIds));
+                var assignments = new ProjectTeamAssignments(store, factory);
+                await assignments.Validate(proposedSelection, ct);
+                var previousSelection = await assignments.Get(id!.Value, ct);
+                var selectionProposal = new TeamSelectionProposal(Guid.NewGuid(), id.Value, previousSelection.Revision,
+                    previousSelection.Value, proposedSelection, "pending");
+                await store.Save("copilot-team-selection-proposal", selectionProposal.Id.ToString(), selectionProposal, 0, ct);
+                return ("Update project team presets", selectionProposal.Id);
             case "project_guidance":
                 return (Encode(await ProjectWork.Guidance(id!.Value, ct)), null);
             case "propose_guidance":
@@ -300,6 +323,13 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
 
     private static JsonElement ToolSchema(CopilotTool tool)
     {
+        if (tool.Id == "propose_project_team")
+        {
+            var kinds = ProjectTeamPresetRules.Kinds.ToDictionary(k => k, _ => new { type = "string" });
+            return JsonSerializer.SerializeToElement(new { type = "object", properties = new {
+                presetIds = new { type = "object", properties = kinds, additionalProperties = false } },
+                required = new[] { "presetIds" } }, Json);
+        }
         if (tool.Id == "propose_routes")
         {
             var target = new { type = "array", items = new { type = "object",
@@ -617,6 +647,32 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
             p.Before.Stage, p.After.Stage, p.Before.Features, p.After.Features,
             p.After.Artifacts.Where(a => !p.Before.Artifacts.Any(b => b.Path == a.Path && b.Content == a.Content))
                 .Select(a => new ArtifactChange(a.Path, p.Before.Artifacts.FirstOrDefault(b => b.Path == a.Path)?.Content, a.Content)).ToArray(), p.Before.Platforms, p.After.Platforms)).ToArray();
+
+    public async Task<TeamSelectionProposal[]> TeamSelectionProposals(Guid projectId, CancellationToken ct)
+    {
+        await factory.Project(projectId, ct);
+        return (await store.List<TeamSelectionProposal>("copilot-team-selection-proposal", ct)).Select(x => x.Value)
+            .Where(x => x.ProjectId == projectId).ToArray();
+    }
+
+    public async Task<Stored<ProjectTeamSelection>> DecideTeamSelection(Guid id, bool undo, bool reject, CancellationToken ct)
+    {
+        var item = await store.Get<TeamSelectionProposal>("copilot-team-selection-proposal", id.ToString(), ct) ?? throw new KeyNotFoundException();
+        var proposal = item.Value;
+        var assignments = new ProjectTeamAssignments(store, factory);
+        if (reject && !undo && proposal.Status == "pending")
+        {
+            await store.Save("copilot-team-selection-proposal", id.ToString(), proposal with { Status = "rejected" }, item.Revision, ct);
+            return await assignments.Get(proposal.ProjectId, ct);
+        }
+        if ((undo && proposal.Status != "applied") || (!undo && proposal.Status != "pending"))
+            throw new DomainException("This proposal cannot be changed.");
+        var saved = await assignments.Save(proposal.ProjectId, undo ? proposal.AppliedRevision!.Value : proposal.BaseRevision,
+            undo ? proposal.Before : proposal.After, ct);
+        await store.Save("copilot-team-selection-proposal", id.ToString(), proposal with { Status = undo ? "reverted" : "applied",
+            AppliedRevision = undo ? proposal.AppliedRevision : saved.Revision }, item.Revision, ct);
+        return saved;
+    }
 
     public async Task<GuidanceProposal[]> GuidanceProposals(Guid projectId, CancellationToken ct)
     {

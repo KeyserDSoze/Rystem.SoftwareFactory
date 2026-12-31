@@ -101,3 +101,14 @@ guidance edit occurs. A conflicting edit requires a fresh proposal.
 Guidance changes apply at the next work step. If the guidance editor contains
 an unsaved draft, it preserves the draft and asks you to reload when ready.
 Do not put secrets in guidance.
+
+## Project team selections
+
+Copilot can read project preset selections and the available resolved
+profiles. Ask it to propose a replacement selection for review. Preview,
+apply, reject or undo the change in Copilot. Omitted activities use the global
+default. An empty selection clears all project overrides.
+
+Changes affect new work runs. Existing runs retain their lineup. A concurrent
+selection edit prevents applying or undoing an older proposal. The project
+selector preserves an unsaved draft and offers a reload.

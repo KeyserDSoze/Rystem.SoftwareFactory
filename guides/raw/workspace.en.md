@@ -183,3 +183,11 @@ it explicitly. Undo restores the previous text if no later edit has occurred.
 The new guidance is used from the next work step.
 
 ![Copilot guidance proposal](../images/copilot-guidance-en.png)
+
+## Project team proposals in Copilot
+
+Ask Copilot to change a project team preset. Open Preview changes to compare
+the selected activities. Apply or reject the proposal. Undo is available until
+another selection is saved. Existing runs keep their original lineup.
+
+![Project team selection proposal](../images/copilot-team-selection-en.png)
