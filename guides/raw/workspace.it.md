@@ -142,10 +142,12 @@ le credenziali OAuth locali. I token statici del server possono restare configur
 
 ## Streaming delle squadre Copilot
 
-Per una squadra Copilot abilita strumenti nativi e streaming sul primo
+Per una squadra Copilot abilita strumenti nativi e streaming su almeno un
 modello del ruolo finale. I ruoli precedenti preparano in ordine i suggerimenti
-interni. Lo streaming inizia quando hanno terminato. Le chiamate aggiuntive
-possono comportare costi. Le proposte richiedono ancora la tua approvazione.
+interni. Lo streaming inizia quando hanno terminato. Prima dell'output il router
+può riprovare o passare a un altro modello. Dopo l'inizio dell'output un errore
+viene segnalato senza ripetere la risposta. Le chiamate aggiuntive possono
+comportare costi. Le proposte richiedono ancora la tua approvazione.
 
 ![Streaming Copilot](../images/copilot-squad-it.png)
 
@@ -245,7 +247,7 @@ Ricarica le discussioni prima di selezionarle di nuovo.
 Apri Impostazioni ed espandi Tracce delle richieste. Seleziona una richiesta
 per vedere destinazioni e tentativi. Un nuovo tentativo è indicato quando
 il router lo prevede. Un tentativo inviato è stato passato al client HTTP.
-Lo streaming usa attualmente una sola destinazione. L’elenco mostra le ultime
-200 richieste.
+Lo streaming può cambiare destinazione prima dell’output. L’elenco mostra le ultime
+200 richieste, inclusi i gruppi di embedding.
 
 ![Tracce delle richieste AI](../images/ai-request-traces-it.png)

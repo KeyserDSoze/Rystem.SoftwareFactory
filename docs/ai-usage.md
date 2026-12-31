@@ -47,16 +47,19 @@ last 200 attempts. The model name is the configured name or deployment alias.
 
 ## Request traces
 
-In Settings, expand Request traces to inspect the last 200 logical chat
+In Settings, expand Request traces to inspect the last 200 logical AI
 requests. Expand a request to see target and retry indices, status, duration
 and whether an attempt was sent. Indices start at zero. Selecting usage from
 a checkpoint also looks up its request trace when an identifier was saved,
 even if it is outside the recent list.
 
 The API exposes `GET /api/ai/traces` and `GET /api/ai/traces/{id}`.
-Text and tool calls can retry and move to another target. Streaming uses only
-the first target and records its outcome. Embeddings still have usage records
-only. Older records may have no request identifier.
+Text, tool and streaming calls can retry and move to another target. Streaming
+only retries or changes target before output reaches the caller. A failure
+after output is propagated without replay. Streaming skips targets without
+native streaming tools. Embedding batches use the configured embedding
+integration and have a single traced attempt. Older records may have no
+request identifier.
 
 Trace writes are best effort. A crash or storage failure can leave a partial
 or missing trace. Prompts, responses, endpoint URLs and credentials are

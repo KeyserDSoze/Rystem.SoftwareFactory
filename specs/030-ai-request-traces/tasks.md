@@ -5,4 +5,5 @@
 - [x] Cover skipped targets, fallback and streaming
 - [x] Expose trace endpoints and Settings view
 - [x] Add browser test and bilingual guide captures
-- [ ] Verify streaming fallback and embedding tracing in future work
+- [x] Verify streaming fallback in spec 031
+- [x] Verify embedding tracing in spec 032

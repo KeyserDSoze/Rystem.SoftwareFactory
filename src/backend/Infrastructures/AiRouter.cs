@@ -51,42 +51,103 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
 
     private sealed record ExecutionResult(AiToolReply Reply, AiExecutionSource Source);
 
+    private sealed class StreamAttempt
+    {
+        public readonly DateTimeOffset At = DateTimeOffset.UtcNow;
+        public readonly long Started = Environment.TickCount64;
+        public Guid? UsageId;
+        public string Status = "configuration";
+        public bool Sent, Retryable;
+        public int Estimate;
+        public int? InputTokens, OutputTokens;
+        public double? Cost;
+        public TimeSpan Delay;
+    }
+
     public async IAsyncEnumerable<AiStreamPart> StreamWithTools(FactorySettings settings, string task,
         AiChatMessage[] messages, AiToolDefinition[] tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
         var trace = new AiRouteTraceRecorder(store, log, task, "stream");
         await trace.Start();
-        bool completed = false;
+        bool visible = false, completed = false;
         try
         {
-            await foreach (var part in StreamTarget(settings, task, messages, tools, trace, ct))
+            if (AiBudgetContext.Current is not null) throw new DomainException("Streaming is unavailable for budgeted work.");
+            if (!settings.Routes.TryGetValue(task, out var targets) || targets.Length == 0)
+                throw new DomainException($"Configure an AI route for {task} first.");
+            for (int targetIndex = 0; targetIndex < targets.Length; targetIndex++)
             {
-                if (part.Reply is not null) completed = true;
-                yield return part;
+                ct.ThrowIfCancellationRequested();
+                var integration = settings.Integrations.FirstOrDefault(i => i.Id == targets[targetIndex].IntegrationId);
+                if (integration is null || !integration.NativeTools || !integration.StreamingTools)
+                {
+                    await trace.Attempt(new(null, targetIndex, 0, integration?.Id ?? targets[targetIndex].IntegrationId,
+                        integration?.Model ?? "", integration?.Provider ?? "", "unsupported-stream", false, false, DateTimeOffset.UtcNow, 0));
+                    continue;
+                }
+                for (int index = 0; index <= integration.MaxRetries; index++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var attempt = new StreamAttempt { Delay = TimeSpan.FromMilliseconds(250 * (1 << index)) };
+                    Exception? error = null;
+                    bool retry = false;
+                    var iterator = StreamTarget(integration, messages, tools, attempt, ct).GetAsyncEnumerator(ct);
+                    try
+                    {
+                        while (true)
+                        {
+                            bool next;
+                            try { next = await iterator.MoveNextAsync(); }
+                            catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or ExternalServiceException
+                                or DomainException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException or IndexOutOfRangeException)
+                            {
+                                error = ex;
+                                if (ct.IsCancellationRequested) attempt.Status = "cancelled";
+                                else if (ex is HttpRequestException or IOException or OperationCanceledException)
+                                { attempt.Status = "provider-error"; attempt.Retryable = true; }
+                                else if (attempt.Status == "provider-error") attempt.Status = "invalid-response";
+                                break;
+                            }
+                            if (!next) break;
+                            var part = iterator.Current;
+                            visible = true;
+                            if (part.Reply is not null) completed = true;
+                            yield return part;
+                        }
+                    }
+                    finally
+                    {
+                        await iterator.DisposeAsync();
+                        if (error is null && attempt.Status != "succeeded")
+                            attempt.Status = ct.IsCancellationRequested ? "cancelled" : "incomplete";
+                        retry = error is not null && attempt.Retryable && !visible && !ct.IsCancellationRequested && index < integration.MaxRetries;
+                        long duration = Environment.TickCount64 - attempt.Started;
+                        if (attempt.UsageId is Guid usageId)
+                            await Record(new(usageId, task, integration.Id, integration.Model, attempt.Status, attempt.At,
+                                duration, attempt.Estimate, attempt.InputTokens, attempt.OutputTokens, attempt.Cost, trace.Id, targetIndex, index, "stream"));
+                        await trace.Attempt(new(attempt.UsageId, targetIndex, index, integration.Id, integration.Model,
+                            integration.Provider, attempt.Status, attempt.Sent, retry, attempt.At, duration));
+                    }
+                    if (error is null) yield break;
+                    // Once output reaches the caller, replaying on another target would duplicate content.
+                    if (visible || ct.IsCancellationRequested)
+                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+                    if (!retry) break;
+                    await Task.Delay(attempt.Delay, ct);
+                }
             }
+            throw new ExternalServiceException($"No streaming AI target completed {task}. Check the configured targets.");
         }
         finally
         {
-            if (trace.AttemptCount == 0)
-            {
-                var target = settings.Routes.GetValueOrDefault(task)?.FirstOrDefault();
-                var integration = settings.Integrations.FirstOrDefault(i => i.Id == target?.IntegrationId);
-                await trace.Attempt(new(null, 0, 0, integration?.Id ?? target?.IntegrationId ?? "",
-                    integration?.Model ?? "", integration?.Provider ?? "", ct.IsCancellationRequested ? "cancelled" : "configuration",
-                    false, false, DateTimeOffset.UtcNow, 0));
-            }
-            await trace.Finish(completed ? "succeeded" : ct.IsCancellationRequested ? "cancelled" : "incomplete");
+            await trace.Finish(completed ? "succeeded" : ct.IsCancellationRequested ? "cancelled" : visible ? "incomplete" : "failed");
         }
     }
 
-    private async IAsyncEnumerable<AiStreamPart> StreamTarget(FactorySettings settings, string task,
-        AiChatMessage[] messages, AiToolDefinition[] tools, AiRouteTraceRecorder trace,
+    private async IAsyncEnumerable<AiStreamPart> StreamTarget(AiIntegration integration,
+        AiChatMessage[] messages, AiToolDefinition[] tools, StreamAttempt attempt,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
-        if (AiBudgetContext.Current is not null) throw new DomainException("Streaming is unavailable for budgeted work.");
-        var target = settings.Routes.GetValueOrDefault(task)?.FirstOrDefault();
-        var integration = settings.Integrations.FirstOrDefault(i => i.Id == target?.IntegrationId && i.NativeTools && i.StreamingTools)
-            ?? throw new DomainException("Configure streaming and native tools on the first AI target.");
         var root = integration.BaseUrl.TrimEnd('/');
         var uri = integration.Provider == "azure-openai"
             ? new Uri(root + "/openai/deployments/" + Uri.EscapeDataString(integration.Model) +
@@ -106,84 +167,103 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
             ["tools"] = tools.Select(t => new { type = "function", function = new { name = t.Name, description = t.Description, parameters = t.Parameters } }) };
         if (integration.MaxOutputTokens is int limit) body["max_tokens"] = limit;
         request.Content = JsonContent.Create(body);
-        var usageId = Guid.NewGuid();
-        var started = Environment.TickCount64; string status = "provider-error"; bool sent = false;
-        int? inputTokens = null, outputTokens = null; double? cost = null;
+        attempt.UsageId = Guid.NewGuid();
+        attempt.Estimate = estimate;
+        attempt.Status = "provider-error";
         var content = new System.Text.StringBuilder();
         var calls = new SortedDictionary<int, (System.Text.StringBuilder Id, System.Text.StringBuilder Name, System.Text.StringBuilder Args)>();
         bool finished = false, done = false;
-        try
+        attempt.Sent = true;
+        using var response = await clients.CreateClient("ai").SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!response.IsSuccessStatusCode)
         {
-            sent = true;
-            using var response = await clients.CreateClient("ai").SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (!response.IsSuccessStatusCode) { status = "http-" + (int)response.StatusCode; throw new ExternalServiceException("Streaming request failed."); }
-            using var stream = await response.Content.ReadAsStreamAsync(ct);
-            using var reader = new StreamReader(stream);
-            while (await reader.ReadLineAsync(ct) is string line)
+            attempt.Status = "http-" + (int)response.StatusCode;
+            attempt.Retryable = (int)response.StatusCode is 408 or 429 or >= 500;
+            if (response.Headers.RetryAfter?.Delta is TimeSpan wait && wait > TimeSpan.Zero)
+                attempt.Delay = TimeSpan.FromSeconds(Math.Min(wait.TotalSeconds, 10));
+            throw new ExternalServiceException("Streaming request failed.");
+        }
+        using var stream = await response.Content.ReadAsStreamAsync(ct);
+        using var reader = new StreamReader(stream);
+        while (await reader.ReadLineAsync(ct) is string line)
+        {
+            if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+            var data = line[5..].Trim();
+            if (data == "[DONE]") { done = true; break; }
+            if (data.Length > 250000) throw new ExternalServiceException("Streaming event exceeded the size limit.");
+            using var json = JsonDocument.Parse(data);
+            var value = json.RootElement;
+            if (value.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
             {
-                if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
-                var data = line[5..].Trim();
-                if (data == "[DONE]") { done = true; break; }
-                if (data.Length > 250000) throw new ExternalServiceException("Streaming event exceeded the size limit.");
-                using var json = JsonDocument.Parse(data);
-                var value = json.RootElement;
-                if (value.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
-                {
-                    inputTokens = Tokens(usage, "prompt_tokens"); outputTokens = Tokens(usage, "completion_tokens");
-                    if (inputTokens.HasValue && outputTokens.HasValue && integration.InputPricePerMillion is double ip && integration.OutputPricePerMillion is double op)
-                        cost = (inputTokens.Value * ip + outputTokens.Value * op) / 1_000_000;
-                }
-                if (!value.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0) continue;
-                var choice = choices[0];
-                if (choice.TryGetProperty("finish_reason", out var finish) && finish.ValueKind == JsonValueKind.String)
-                {
-                    if (finish.GetString() is not ("stop" or "tool_calls" or "function_call")) throw new ExternalServiceException("Streaming response was incomplete.");
-                    finished = true;
-                }
-                if (!choice.TryGetProperty("delta", out var delta)) continue;
-                if (delta.TryGetProperty("content", out var text) && text.ValueKind == JsonValueKind.String && text.GetString() is string fragment)
-                {
-                    content.Append(fragment);
-                    if (content.Length > 16000) throw new ExternalServiceException("Streaming response exceeded the size limit.");
-                    if (fragment.Length > 0) yield return new(fragment);
-                }
-                if (delta.TryGetProperty("tool_calls", out var toolCalls) && toolCalls.ValueKind == JsonValueKind.Array)
-                foreach (var call in toolCalls.EnumerateArray())
-                {
-                    int index = call.GetProperty("index").GetInt32();
-                    if (index is < 0 or >= 8) throw new ExternalServiceException("Invalid streamed tool index.");
-                    if (!calls.TryGetValue(index, out var item)) calls[index] = item = (new(), new(), new());
-                    if (call.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String) item.Id.Append(id.GetString());
-                    if (call.TryGetProperty("function", out var fn))
-                    {
-                        if (fn.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String) item.Name.Append(name.GetString());
-                        if (fn.TryGetProperty("arguments", out var args) && args.ValueKind == JsonValueKind.String) item.Args.Append(args.GetString());
-                    }
-                    if (item.Id.Length > 200 || item.Name.Length > 64 || item.Args.Length > 180000)
-                        throw new ExternalServiceException("Invalid streamed tool call.");
-                }
+                attempt.InputTokens = Tokens(usage, "prompt_tokens"); attempt.OutputTokens = Tokens(usage, "completion_tokens");
+                if (attempt.InputTokens.HasValue && attempt.OutputTokens.HasValue && integration.InputPricePerMillion is double ip && integration.OutputPricePerMillion is double op)
+                    attempt.Cost = (attempt.InputTokens.Value * ip + attempt.OutputTokens.Value * op) / 1_000_000;
             }
-            if (!done || !finished) throw new ExternalServiceException("Streaming response ended unexpectedly.");
-            var result = calls.Values.Select(x => new AiToolCall(x.Id.ToString(), x.Name.ToString(), x.Args.ToString())).ToArray();
-            if (result.Any(c => string.IsNullOrEmpty(c.Id) || !Regex.IsMatch(c.Name, "^[a-zA-Z0-9_-]{1,64}$") || string.IsNullOrEmpty(c.Arguments)) ||
-                result.Select(c => c.Id).Distinct().Count() != result.Length || (content.Length == 0 && result.Length == 0))
-                throw new ExternalServiceException("Invalid streamed response.");
-            status = "succeeded";
-            yield return new(null, new(content.Length == 0 ? null : content.ToString(), result));
+            if (!value.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0) continue;
+            var choice = choices[0];
+            if (choice.TryGetProperty("finish_reason", out var finish) && finish.ValueKind == JsonValueKind.String)
+            {
+                if (finish.GetString() is not ("stop" or "tool_calls" or "function_call")) throw new ExternalServiceException("Streaming response was incomplete.");
+                finished = true;
+            }
+            if (!choice.TryGetProperty("delta", out var delta)) continue;
+            if (delta.TryGetProperty("content", out var text) && text.ValueKind == JsonValueKind.String && text.GetString() is string fragment)
+            {
+                content.Append(fragment);
+                if (content.Length > 16000) throw new ExternalServiceException("Streaming response exceeded the size limit.");
+                if (fragment.Length > 0) yield return new(fragment);
+            }
+            if (delta.TryGetProperty("tool_calls", out var toolCalls) && toolCalls.ValueKind == JsonValueKind.Array)
+            foreach (var call in toolCalls.EnumerateArray())
+            {
+                int index = call.GetProperty("index").GetInt32();
+                if (index is < 0 or >= 8) throw new ExternalServiceException("Invalid streamed tool index.");
+                if (!calls.TryGetValue(index, out var item)) calls[index] = item = (new(), new(), new());
+                if (call.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String) item.Id.Append(id.GetString());
+                if (call.TryGetProperty("function", out var fn))
+                {
+                    if (fn.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String) item.Name.Append(name.GetString());
+                    if (fn.TryGetProperty("arguments", out var args) && args.ValueKind == JsonValueKind.String) item.Args.Append(args.GetString());
+                }
+                if (item.Id.Length > 200 || item.Name.Length > 64 || item.Args.Length > 180000)
+                    throw new ExternalServiceException("Invalid streamed tool call.");
+            }
         }
-        finally
-        {
-            if (ct.IsCancellationRequested && status != "succeeded") status = "cancelled";
-            var duration = Environment.TickCount64 - started;
-            var at = DateTimeOffset.UtcNow;
-            await Record(new(usageId, task, integration.Id, integration.Model, status, at,
-                duration, estimate, inputTokens, outputTokens, cost, trace.Id, 0, 0, "stream"));
-            await trace.Attempt(new(usageId, 0, 0, integration.Id, integration.Model, integration.Provider,
-                status, sent, false, at, duration));
-        }
+        if (!done || !finished) throw new ExternalServiceException("Streaming response ended unexpectedly.");
+        var result = calls.Values.Select(x => new AiToolCall(x.Id.ToString(), x.Name.ToString(), x.Args.ToString())).ToArray();
+        if (result.Any(c => string.IsNullOrEmpty(c.Id) || !Regex.IsMatch(c.Name, "^[a-zA-Z0-9_-]{1,64}$") || string.IsNullOrEmpty(c.Arguments)) ||
+            result.Select(c => c.Id).Distinct().Count() != result.Length || (content.Length == 0 && result.Length == 0))
+            throw new ExternalServiceException("Invalid streamed response.");
+        attempt.Status = "succeeded";
+        yield return new(null, new(content.Length == 0 ? null : content.ToString(), result));
     }
 
     public async Task<double[][]> Embed(FactorySettings settings, string[] texts, CancellationToken ct)
+    {
+        var trace = new AiRouteTraceRecorder(store, log, "embedding", "embedding");
+        await trace.Start();
+        string status = "failed";
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            var result = await EmbedCore(settings, texts, trace, ct);
+            status = "succeeded";
+            return result;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { status = "cancelled"; throw; }
+        finally
+        {
+            if (trace.AttemptCount == 0)
+            {
+                var integration = settings.Integrations.FirstOrDefault(i => i.Id == settings.EmbeddingIntegrationId);
+                await trace.Attempt(new(null, 0, 0, integration?.Id ?? "", integration?.EmbeddingModel ?? "",
+                    integration?.Provider ?? "", status == "cancelled" ? "cancelled" : "configuration", false, false, DateTimeOffset.UtcNow, 0));
+            }
+            await trace.Finish(status);
+        }
+    }
+
+    private async Task<double[][]> EmbedCore(FactorySettings settings, string[] texts, AiRouteTraceRecorder trace, CancellationToken ct)
     {
         if (AiBudgetContext.Current is not null) throw new DomainException("Embedding requests are excluded from cost-budgeted work.");
         var integration = settings.Integrations.FirstOrDefault(i => i.Id == settings.EmbeddingIntegrationId &&
@@ -205,7 +285,8 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
         if (integration.Provider == "azure-openai") request.Headers.Add("api-key", secret);
         else request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
         request.Content = JsonContent.Create(new { model = integration.EmbeddingModel, input = texts });
-        int? tokens = null; double? cost = null; string status = "provider-error"; var started = Environment.TickCount64;
+        int? tokens = null; double? cost = null; string status = "provider-error";
+        var started = Environment.TickCount64; var at = DateTimeOffset.UtcNow; var usageId = Guid.NewGuid();
         try
         {
             using var response = await clients.CreateClient("ai").SendAsync(request, ct);
@@ -224,8 +305,12 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
         { status = "invalid-response"; throw new SemanticProviderException("Invalid embedding response."); }
         finally
         {
-            await Record(new(Guid.NewGuid(), "embedding", integration.Id, integration.EmbeddingModel!, status, DateTimeOffset.UtcNow,
-                Environment.TickCount64 - started, estimate, tokens, null, cost));
+            if (ct.IsCancellationRequested && status != "succeeded") status = "cancelled";
+            var duration = Environment.TickCount64 - started;
+            await Record(new(usageId, "embedding", integration.Id, integration.EmbeddingModel!, status, at,
+                duration, estimate, tokens, null, cost, trace.Id, 0, 0, "embedding"));
+            await trace.Attempt(new(usageId, 0, 0, integration.Id, integration.EmbeddingModel!, integration.Provider,
+                status, true, false, at, duration));
         }
     }
 

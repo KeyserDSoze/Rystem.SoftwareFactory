@@ -12,5 +12,4 @@ Expose the last 200 traces and lookup by identifier in Settings and the API.
 Recording is best effort so a storage failure cannot prevent a provider call.
 A process failure can leave a trace running. No prompt, response, URL or secret
 is recorded in the trace. Integration and model names are operator-supplied
-metadata. Streaming currently uses the first target only. Embedding requests
-remain in usage records and are outside this trace contract.
+metadata. Streaming fallback is covered by ADR 034. Embedding tracing is covered by ADR 035.

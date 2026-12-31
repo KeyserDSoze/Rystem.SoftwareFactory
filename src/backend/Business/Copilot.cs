@@ -581,9 +581,9 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         var (roles, _) = SquadExecution.Plan(settings, "copilot");
         if (roles.LastOrDefault()?.Targets is { Length: > 0 } targets)
             settings = settings with { Routes = new(settings.Routes) { ["copilot"] = targets } };
-        var first = settings.Routes.GetValueOrDefault("copilot")?.FirstOrDefault();
-        if (first is null || !settings.Integrations.Any(i => i.Id == first.IntegrationId && i.NativeTools && i.StreamingTools))
-            throw new DomainException("Enable native streaming tools on the first Copilot target.");
+        var routeTargets = settings.Routes.GetValueOrDefault("copilot") ?? [];
+        if (!routeTargets.Any(t => settings.Integrations.Any(i => i.Id == t.IntegrationId && i.NativeTools && i.StreamingTools)))
+            throw new DomainException("Enable native streaming tools on a Copilot target.");
         return settings;
     }
 

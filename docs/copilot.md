@@ -58,26 +58,28 @@ speech service. Microphone permission and browser support are required.
 
 ## Streaming
 
-Enable native tool calling and native tool streaming on the final Copilot
-role's first integration when its endpoint supports OpenAI-style streaming with
-usage. The user enables streamed replies in Copilot. Tool calls remain scoped
+Enable native tool calling and native tool streaming on at least one target
+of the final Copilot role when its endpoint supports OpenAI-style streaming
+with usage. The user enables streamed replies in Copilot. Tool calls remain scoped
 and proposals still wait for approval. A failed stream is not saved as a
-completed conversation. Streaming does not retry or fall back after output
-begins. Use standard replies when ordered fallback is required.
+completed conversation. Streaming retries transient failures and tries later
+eligible targets before output begins. After output begins, failures are
+reported without replay. Retries can incur additional provider costs.
 
 ## Squad streaming
 
 For a configured Copilot squad, roles run in their configured order for each
 round. All steps before the last produce internal advice using their own AI
 targets. The final role receives that advice and streams the response with the
-usual scoped tools and approval gates. Its first target must enable native
-tools and streaming. Streaming starts after the preliminary calls finish.
+usual scoped tools and approval gates. At least one of its targets must
+enable native tools and streaming. Streaming starts after the preliminary calls
+finish.
 
 Drafts do not execute tools and are not saved as conversation messages. Each
 draft is an additional provider call and may incur costs. Context and draft
 sizes are bounded. A failed draft or stream leaves the turn unsaved. Streaming
-uses the final role's first target without fallback. Use the standard reply
-mode when the final integration cannot stream.
+uses the final role's ordered targets until output begins. Use standard replies
+when no final-role target supports streaming.
 
 ## Contextual discovery
 

@@ -1,7 +1,7 @@
 # AI request traces
 
 A user inspecting AI usage must be able to identify all attempts belonging to
-one chat request, including retries, skipped tool targets and fallback targets.
+one AI request, including retries, skipped tool targets and fallback targets.
 Concurrent requests with the same input must have distinct identifiers.
 
 Each trace includes the task, mode, start and finish times, outcome and ordered

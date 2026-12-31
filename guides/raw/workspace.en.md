@@ -140,10 +140,12 @@ credentials. Static server tokens may still be configured as a fallback.
 
 ## Copilot squad streaming
 
-For a Copilot squad, enable native tools and streaming on the final role's
-first AI target. Earlier roles prepare internal advice in order. Streaming
-begins when they finish. These extra calls may incur provider costs.
-Proposals still require your approval.
+For a Copilot squad, enable native tools and streaming on at least one of
+the final role's AI targets. Earlier roles prepare internal advice in order.
+Streaming begins when they finish. The router can retry or use a later
+target before any text is shown. Failures after output begins are reported
+without replay. Additional calls may incur provider costs. Proposals still
+require your approval.
 
 ![Copilot streaming](../images/copilot-squad-en.png)
 
@@ -240,7 +242,7 @@ before selecting them again.
 
 Open Settings and expand Request traces. Select a request to inspect its
 targets and attempts. A retry is marked when the router plans another attempt.
-A sent attempt reached the HTTP client. Streaming currently uses one target.
-The list shows the latest 200 requests.
+A sent attempt reached the HTTP client. Streaming can fall back before output.
+The list shows the latest 200 requests, including embedding batches.
 
 ![AI request traces](../images/ai-request-traces-en.png)
