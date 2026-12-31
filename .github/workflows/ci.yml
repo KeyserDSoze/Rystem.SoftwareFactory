@@ -22,6 +22,38 @@ jobs:
         run: |
           dotnet build src/local-client/Factory.Local.csproj -c Release
           FACTORY_LOCAL_TEST_CLIENT="$PWD/src/local-client/bin/Release/net11.0" python3 -m unittest discover -s tests/local-client -v
+  postgres-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: factory_tests
+          POSTGRES_USER: factory
+          POSTGRES_PASSWORD: factory_ci_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U factory -d factory_tests"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      FACTORY_POSTGRES_TEST_CONNECTION: "Host=127.0.0.1;Port=5432;Database=factory_tests;Username=factory;Password=factory_ci_only"
+      FACTORY_POSTGRES_TEST_REQUIRED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Verify PostgreSQL document transactions
+        run: dotnet test tests/backend/Factory.Tests.csproj --filter FullyQualifiedName~PostgresDocumentStoreTests --logger "trx;LogFileName=postgres.trx"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: postgres-integration-results
+          path: tests/backend/TestResults/*.trx
+          if-no-files-found: warn
   frontend:
     runs-on: ubuntu-latest
     steps:

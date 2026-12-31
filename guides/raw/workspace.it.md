@@ -234,4 +234,8 @@ stato e aggiorna la selezione. Puoi modificare fino a 100 discussioni insieme.
 Una modifica in conflitto lascia invariato l’intero gruppo. Copilot può
 proporre le stesse modifiche e annullarle finché le discussioni restano invariate.
 
+Ogni aggiornamento multiplo verifica insieme le revisioni selezionate.
+Se una revisione è cambiata, l’intero aggiornamento viene rifiutato.
+Ricarica le discussioni prima di selezionarle di nuovo.
+
 ![Review batches](../images/annotation-batch-it.png)

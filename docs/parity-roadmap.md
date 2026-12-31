@@ -19,4 +19,6 @@ scope estimates, not a calendar commitment.
 A group may require multiple development iterations. The order can change
 when deployment dependencies are ready. Automated tests with simulated
 providers establish local behavior. Live credentials, SDKs and infrastructure
-are needed for the final operational checks.
+are needed for the final operational checks. PostgreSQL transaction tests
+run in a dedicated CI service job. Production load and failover still require
+a provisioned environment.

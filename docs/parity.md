@@ -54,3 +54,7 @@ See the [stakeholder review](../reports/tests/project-stakeholders-review.md).
 See the [artifact annotation review](../reports/tests/artifact-annotations-review.md).
 
 See the [annotation batch review](../reports/tests/annotation-batches-review.md).
+
+See the [PostgreSQL verification](postgres-verification.md) and
+[transaction review](../reports/tests/postgres-transactions-review.md) for
+the real-database CI coverage and local opt-in.

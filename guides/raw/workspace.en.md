@@ -230,4 +230,8 @@ selection. At most 100 threads can be changed together. A conflicting edit
 leaves the entire batch unchanged. Copilot can propose the same changes for
 review and undo while all affected threads remain unchanged.
 
+Each bulk update checks the selected thread revisions together. If a
+revision has changed, the entire update is rejected. Reload the threads
+before selecting them again.
+
 ![Review batches](../images/annotation-batch-en.png)
