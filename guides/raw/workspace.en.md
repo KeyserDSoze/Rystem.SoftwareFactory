@@ -211,3 +211,13 @@ Expand Preview changes before applying or rejecting it. Undo requires that
 the list has not been edited since.
 
 ![Project stakeholders](../images/project-stakeholders-en.png)
+
+## Artifact review
+
+Select an artifact in the project and highlight text in Artifact text.
+Choose Annotate selection to add a comment. Reply, resolve or reopen a thread
+from Review threads. Set Thread status to Open, Later, Handled or Dismissed. If the file changes, the old thread is marked outdated.
+Copilot can propose a comment for approval. Undo is available while the
+approved thread has no further changes.
+
+![Artifact review](../images/artifact-review-en.png)

@@ -25,11 +25,12 @@ editing tools for each reference page.
 | research | Project | Research notes |
 | app-state | Settings | Routing and team settings |
 | team-hub | Teams | Role and squad plans |
-| annotations | No dedicated page | Review comments on artifacts |
+| annotations | Project artifacts | Individual status proposals supported; bulk changes remain open |
 | book-settings | Project | Project platforms and brief |
 | network | Project | Feature dependencies and flows |
 | saga | Suites | Suite and project lists |
 
+Project artifacts include review threads and Copilot comment proposals.
 Project context includes stakeholder readers and revision-checked proposals,
 as well as dedicated guidance and Autopilot plan readers and a
 revision-checked guidance proposal. Project team selections also have a

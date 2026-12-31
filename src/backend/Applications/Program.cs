@@ -61,6 +61,7 @@ builder.Services.AddScoped<Autopilot>();
 builder.Services.AddScoped<ProjectWorkflow>();
 builder.Services.AddScoped<ProjectTeamAssignments>();
 builder.Services.AddScoped<ProjectStakeholderService>();
+builder.Services.AddScoped<ArtifactAnnotations>();
 builder.Services.AddScoped<Copilot>();
 builder.Services.AddScoped<McpGateway>();
 builder.Services.AddScoped<ResearchWorkspace>();
@@ -304,6 +305,18 @@ api.MapPost("/research/{id:guid}/decide", (Guid id, ResearchDecision r, Research
 api.MapGet("/projects/{id:guid}/decisions", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Memory(id, ct));
 api.MapPost("/projects/{id:guid}/decisions", (Guid id, DecisionRequest r, ProjectWorkflow e, CancellationToken ct) =>
     e.Remember(id, r.Topic, r.Decision, r.Reason, ct));
+api.MapGet("/projects/{id:guid}/annotations", (Guid id, string? path, ArtifactAnnotations a, CancellationToken ct) => a.List(id, path, ct));
+api.MapPost("/projects/{id:guid}/annotations", (Guid id, AnnotationCreateRequest r, ArtifactAnnotations a, CancellationToken ct) =>
+    a.Create(id, r.ProjectRevision, r.Path, r.Start, r.Quote, r.Body, ct));
+api.MapPost("/projects/{id:guid}/annotations/{threadId:guid}/reply", (Guid id, Guid threadId, AnnotationReplyRequest r, ArtifactAnnotations a, CancellationToken ct) =>
+    a.Reply(id, threadId, r.Revision, r.Body, ct));
+api.MapPost("/projects/{id:guid}/annotations/{threadId:guid}/resolve", (Guid id, Guid threadId, AnnotationResolveRequest r, ArtifactAnnotations a, CancellationToken ct) =>
+    a.Resolve(id, threadId, r.Revision, r.Resolved, ct));
+api.MapPost("/projects/{id:guid}/annotations/{threadId:guid}/status", (Guid id, Guid threadId, AnnotationStatusRequest r, ArtifactAnnotations a, CancellationToken ct) =>
+    a.SetStatus(id, threadId, r.Revision, r.Status, ct));
+api.MapGet("/projects/{id:guid}/annotation-proposals", (Guid id, Copilot c, CancellationToken ct) => c.AnnotationProposals(id, ct));
+api.MapPost("/copilot/annotation-proposals/{id:guid}/decide", (Guid id, CopilotDecision r, Copilot c, CancellationToken ct) =>
+    c.DecideAnnotation(id, r.Undo, r.Reject, ct));
 api.MapGet("/projects/{id:guid}/stakeholders", (Guid id, ProjectStakeholderService s, CancellationToken ct) => s.Get(id, ct));
 api.MapPut("/projects/{id:guid}/stakeholders", (Guid id, StakeholderRequest r, ProjectStakeholderService s, CancellationToken ct) =>
     s.Save(id, r.Revision, new(r.Personas), ct));
@@ -525,3 +538,9 @@ public sealed record IdeaSelectionRequest(long Revision, int[] Indexes);
 public sealed record CapabilityProbeRequest(string IntegrationId, bool TestTools);
 
 public sealed record StakeholderRequest(long Revision, StakeholderPersona[] Personas);
+
+public sealed record AnnotationCreateRequest(long ProjectRevision, string Path, int Start, string Quote, string Body);
+public sealed record AnnotationReplyRequest(long Revision, string Body);
+public sealed record AnnotationResolveRequest(long Revision, bool Resolved);
+
+public sealed record AnnotationStatusRequest(long Revision, string Status);

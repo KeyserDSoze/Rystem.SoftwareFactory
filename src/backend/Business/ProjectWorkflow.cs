@@ -48,7 +48,8 @@ public sealed record ContextFile(string Path, string Content, bool Truncated, in
 public sealed record SearchHit(string Path, string Snippet, int Score);
 public sealed record ProjectContext(string Summary, string Features, ContextFile[] Files, ProjectDecision[] Decisions,
     int EstimatedTokens, bool Truncated, ResearchNote[]? Research = null, bool SemanticUsed = false, string? SemanticWarning = null,
-    GuidanceSnapshot? Guidance = null, StakeholderSnapshot? Stakeholders = null);
+    GuidanceSnapshot? Guidance = null, StakeholderSnapshot? Stakeholders = null,
+    ArtifactAnnotations.ContextThread[]? Annotations = null);
 public sealed record WorkLease(Guid Owner, DateTimeOffset Until);
 public sealed record WorkPlanStep(string Kind, string Creator, string[] Reviewers, string ProjectManager,
     int MaxRounds, double MinimumScore, int MaximumCalls, string[]? AcceptanceReviewers = null, string? AcceptanceManager = null, ProjectWorkBudget? Budget = null);
@@ -736,6 +737,8 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         var guidance = new GuidanceSnapshot(savedGuidance.Value.Text, savedGuidance.Revision);
         var savedStakeholders = await new ProjectStakeholderService(store, factory).Get(projectId, ct);
         var stakeholders = savedStakeholders.Revision == 0 ? null : new StakeholderSnapshot(savedStakeholders.Value.Personas, savedStakeholders.Revision);
+        var annotations = await new ArtifactAnnotations(store, factory).Context(projectId, ct);
+        var annotationChars = annotations.Length == 0 ? 0 : Encode(annotations).Length;
         var stakeholderChars = stakeholders is null ? 0 : Encode(stakeholders).Length;
         var terms = (query ?? "").ToLowerInvariant().Split([' ', '/', '.', '-', '_'], StringSplitOptions.RemoveEmptyEntries)
             .Where(s => s.Length > 2).Distinct().Take(20).ToArray();
@@ -777,7 +780,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         int Relevance(Artifact a) => (semanticHits.TryGetValue(a.Path, out var hit) ? 100 + (int)(hit.Score * 10) : 0) + Score(a.Path) * 4 + Score(Clip(a.Content, 8000)) +
             (preferred.Any(prefix => a.Path.StartsWith(prefix, StringComparison.Ordinal)) ? 5 : 0) -
             (a.Path.StartsWith(".agents/", StringComparison.Ordinal) || a.Path.StartsWith(".specify/", StringComparison.Ordinal) ? 5 : 0);
-        var files = new List<ContextFile>(); var remaining = Math.Min(24000, 48000 - summary.Length - features.Length - guidance.Text.Length - stakeholderChars -
+        var files = new List<ContextFile>(); var remaining = Math.Min(24000, 48000 - summary.Length - features.Length - guidance.Text.Length - stakeholderChars - annotationChars -
             decisions.Sum(d => d.Topic.Length + d.Reason.Length + 30) - Encode(research).Length);
         foreach (var a in p.Artifacts.OrderByDescending(Relevance)
             .ThenBy(a => a.Path, StringComparer.Ordinal))
@@ -787,9 +790,9 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             var content = Clip(a.Content[offset..], Math.Min(4000, remaining));
             files.Add(new(a.Path, content, content.Length < a.Content.Length, offset)); remaining -= content.Length + a.Path.Length;
         }
-        var chars = summary.Length + features.Length + guidance.Text.Length + stakeholderChars + files.Sum(f => f.Path.Length + f.Content.Length) +
+        var chars = summary.Length + features.Length + guidance.Text.Length + stakeholderChars + annotationChars + files.Sum(f => f.Path.Length + f.Content.Length) +
             decisions.Sum(d => d.Topic.Length + d.Reason.Length + 30) + Encode(research).Length;
         return new(summary, features, [.. files], decisions, Math.Max(1, (chars + 3) / 4),
-            files.Count < p.Artifacts.Length || files.Any(f => f.Truncated) || Encode(p.Features).Length > 12000, research, semanticHits.Count > 0, semanticWarning, guidance, stakeholders);
+            files.Count < p.Artifacts.Length || files.Any(f => f.Truncated) || Encode(p.Features).Length > 12000, research, semanticHits.Count > 0, semanticWarning, guidance, stakeholders, annotations);
     }
 }

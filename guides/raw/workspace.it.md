@@ -214,3 +214,14 @@ modifiche prima di applicare o rifiutare. Annulla è disponibile finché
 l’elenco non viene modificato di nuovo.
 
 ![Project stakeholders](../images/project-stakeholders-it.png)
+
+## Revisione degli artefatti
+
+Seleziona un artefatto del progetto e il testo in Testo dell’artefatto.
+Scegli Annota selezione per aggiungere un commento. Da Discussioni di
+revisione puoi rispondere, risolvere, riaprire, rinviare o scartare una discussione. Se il file
+cambia, la discussione viene segnalata come superata. Copilot può proporre
+un commento da approvare. Annulla è disponibile finché la discussione
+approvata non viene modificata.
+
+![Artifact review](../images/artifact-review-it.png)

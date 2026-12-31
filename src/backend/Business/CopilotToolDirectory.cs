@@ -11,7 +11,7 @@ public sealed class CopilotToolDirectory
     private static readonly Dictionary<string, string[]> Subjects = new()
     {
         ["projects"] = ["projects", "progetti", "progetto"],
-        ["project"] = ["project", "progetto", "design", "disegno", "features", "funzionalità", "files", "file", "codice", "autopilot", "stakeholders", "personas", "utenti", "stakeholder", "portatori", "guidance", "guida", "istruzioni", "preset", "squadre"],
+        ["project"] = ["project", "progetto", "design", "disegno", "features", "funzionalità", "files", "file", "codice", "autopilot", "annotations", "comments", "commenti", "annotazioni", "review", "stakeholders", "personas", "utenti", "stakeholder", "portatori", "guidance", "guida", "istruzioni", "preset", "squadre"],
         ["suites"] = ["suites", "suite", "gruppi"],
         ["quality"] = ["quality", "qualità", "tests", "test", "verification", "verifica", "copertura"],
         ["settings"] = ["settings", "impostazioni", "routes", "routing", "modelli", "models"],

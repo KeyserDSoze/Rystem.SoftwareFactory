@@ -13,6 +13,11 @@ public sealed record CopilotProposal(Guid Id, Guid ProjectId, long BaseRevision,
     SoftwareProject After, string Description, string Status, long? AppliedRevision);
 public sealed record GuidanceProposal(Guid Id, Guid ProjectId, long BaseRevision, ProjectGuidance Before,
     ProjectGuidance After, string Status, long? AppliedRevision = null);
+public sealed record AnnotationProposal(Guid Id, Guid ProjectId, long ProjectRevision, AnnotationAnchor Anchor, string Body,
+    string Status, Guid? ThreadId = null, long? ThreadRevision = null, string Action = "create",
+    string? BeforeStatus = null, string? AfterStatus = null);
+public sealed record AnnotationArguments(string Path, int Start, string Quote, string Body);
+public sealed record AnnotationStatusArguments(string ThreadId, string Status);
 public sealed record StakeholderProposal(Guid Id, Guid ProjectId, long BaseRevision, ProjectStakeholders Before,
     ProjectStakeholders After, string Status, long? AppliedRevision = null);
 public sealed record TeamSelectionProposal(Guid Id, Guid ProjectId, long BaseRevision, ProjectTeamSelection Before,
@@ -47,6 +52,11 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         new("project_team_selection", "project", "Read project team preset selections, available presets and effective profiles.", "{}"),
         new("propose_project_team", "project", "Propose project team preset selections by activity. Omit an activity to use the global default. An empty map clears all selections.",
             "{\"presetIds\":{\"design\":\"preset-id\"}}", true),
+        new("project_annotations", "project", "Read artifact review threads. Set path to an artifact path or an empty string for all artifacts.", "{\"path\":\"src/Stock.cs\"}"),
+        new("propose_annotation", "project", "Propose a review comment on an exact artifact text range for user approval. Start is a zero-based UTF-16 offset.",
+            """{"path":"src/Stock.cs","start":6,"quote":"Stock","body":"Check invariants"}""", true),
+        new("propose_annotation_status", "project", "Propose changing one review thread status to open, later, handled or dismissed. Requires approval.",
+            """{"threadId":"00000000-0000-0000-0000-000000000000","status":"handled"}""", true),
         new("project_stakeholders", "project", "Read project stakeholder personas, goals and constraints.", "{}"),
         new("propose_stakeholders", "project", "Propose replacement project stakeholder personas for approval. Use fictional roles and no personal data. An empty list clears them.",
             """{"personas":[{"id":"operator","name":"Operator","role":"Warehouse staff","goals":["Count stock"],"constraints":["Shared terminal"]}]}""", true),
@@ -203,6 +213,34 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
                     previousSelection.Value, proposedSelection, "pending");
                 await store.Save("copilot-team-selection-proposal", selectionProposal.Id.ToString(), selectionProposal, 0, ct);
                 return ("Update project team presets", selectionProposal.Id);
+            case "project_annotations":
+                string? annotationPath = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("path", out var ap)
+                    ? ap.GetString() : context.ArtifactPath;
+                if (string.IsNullOrEmpty(annotationPath)) annotationPath = null;
+                return (Encode(await new ArtifactAnnotations(store, factory).Briefs(id!.Value, annotationPath, false, ct)), null);
+            case "propose_annotation":
+                var annotationArgs = ParseStrict<AnnotationArguments>(args);
+                if (annotationArgs is null) throw new DomainException("Annotation arguments are required.");
+                _ = AnnotationMessage.Create("Copilot", annotationArgs.Body);
+                var annotationProject = await factory.Project(id!.Value, ct);
+                var anchor = await new ArtifactAnnotations(store, factory).Anchor(id.Value, annotationProject.Revision,
+                    annotationArgs.Path, annotationArgs.Start, annotationArgs.Quote, ct);
+                var annotationProposal = new AnnotationProposal(Guid.NewGuid(), id.Value, annotationProject.Revision,
+                    anchor, annotationArgs.Body.Trim(), "pending");
+                await store.Save("copilot-annotation-proposal", annotationProposal.Id.ToString(), annotationProposal, 0, ct);
+                return ("Add artifact review comment", annotationProposal.Id);
+            case "propose_annotation_status":
+                var statusArgs = ParseStrict<AnnotationStatusArguments>(args);
+                if (statusArgs is null || !Guid.TryParse(statusArgs.ThreadId, out var threadId))
+                    throw new DomainException("A valid thread ID is required.");
+                AnnotationThread.ValidateStatus(statusArgs.Status);
+                var statusThread = await new ArtifactAnnotations(store, factory).Read(id!.Value, threadId, ct);
+                var statusProject = await factory.Project(id.Value, ct);
+                var statusProposal = new AnnotationProposal(Guid.NewGuid(), id.Value, statusProject.Revision,
+                    statusThread.Value.Anchor, "", "pending", threadId, statusThread.Revision, "status",
+                    statusThread.Value.Status, statusArgs.Status);
+                await store.Save("copilot-annotation-proposal", statusProposal.Id.ToString(), statusProposal, 0, ct);
+                return ("Update artifact review status", statusProposal.Id);
             case "project_stakeholders":
                 return (Encode(await new ProjectStakeholderService(store, factory).Get(id!.Value, ct)), null);
             case "propose_stakeholders":
@@ -776,6 +814,47 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         await store.Save("copilot-team-selection-proposal", id.ToString(), proposal with { Status = undo ? "reverted" : "applied",
             AppliedRevision = undo ? proposal.AppliedRevision : saved.Revision }, item.Revision, ct);
         return saved;
+    }
+
+    public async Task<AnnotationProposal[]> AnnotationProposals(Guid projectId, CancellationToken ct)
+    {
+        await factory.Project(projectId, ct);
+        return (await store.List<AnnotationProposal>("copilot-annotation-proposal", ct)).Select(x => x.Value)
+            .Where(x => x.ProjectId == projectId).ToArray();
+    }
+
+    public async Task<AnnotationProposal> DecideAnnotation(Guid id, bool undo, bool reject, CancellationToken ct)
+    {
+        var item = await store.Get<AnnotationProposal>("copilot-annotation-proposal", id.ToString(), ct) ?? throw new KeyNotFoundException();
+        var proposal = item.Value;
+        var annotations = new ArtifactAnnotations(store, factory);
+        if (reject && !undo && proposal.Status == "pending")
+            proposal = proposal with { Status = "rejected" };
+        else if (undo && proposal.Status == "applied")
+        {
+            if (proposal.Action == "status")
+                await annotations.SetStatus(proposal.ProjectId, proposal.ThreadId!.Value, proposal.ThreadRevision!.Value, proposal.BeforeStatus!, ct);
+            else await annotations.Withdraw(proposal.ProjectId, proposal.ThreadId!.Value, proposal.ThreadRevision!.Value, ct);
+            proposal = proposal with { Status = "reverted" };
+        }
+        else if (!undo && !reject && proposal.Status == "pending")
+        {
+            if (proposal.Action == "status")
+            {
+                var changed = await annotations.SetStatus(proposal.ProjectId, proposal.ThreadId!.Value,
+                    proposal.ThreadRevision!.Value, proposal.AfterStatus!, ct);
+                proposal = proposal with { Status = "applied", ThreadRevision = changed.Revision };
+            }
+            else
+            {
+                var thread = await annotations.Create(proposal.ProjectId, proposal.ProjectRevision, proposal.Anchor.Path,
+                    proposal.Anchor.Start, proposal.Anchor.Quote, proposal.Body, ct, "Copilot");
+                proposal = proposal with { Status = "applied", ThreadId = thread.Value.Id, ThreadRevision = thread.Revision };
+            }
+        }
+        else throw new DomainException("This proposal cannot be changed.");
+        await store.Save("copilot-annotation-proposal", id.ToString(), proposal, item.Revision, ct);
+        return proposal;
     }
 
     public async Task<StakeholderProposal[]> StakeholderProposals(Guid projectId, CancellationToken ct)

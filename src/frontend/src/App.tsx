@@ -1,3 +1,4 @@
+import { ArtifactReview } from './components/ArtifactReview';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from './components/ui/button';
 import { Card } from './components/ui/card';
@@ -407,7 +408,9 @@ export default function App() {
           <Card className="panel"><h2>{t.evidence}</h2>{jobs.length ? jobs.map(j => <JobEvidence key={j.id} job={j} italian={lang === 'it'}/>) : <p>{t.noEvidence}</p>}</Card>
           {project.artifacts.length > 0 && <Card className="panel"><h2>{t.artifacts}</h2><select className="ui-input" value={artifactPath} onChange={e => setArtifactPath(e.target.value)}>
             <option value="">{t.select}</option>{project.artifacts.map(a => <option key={a.path}>{a.path}</option>)}</select>
-            {artifactPath && <pre>{project.artifacts.find(a => a.path === artifactPath)?.content}</pre>}</Card>}
+            {artifactPath && project.artifacts.some(a => a.path === artifactPath) &&
+              <ArtifactReview key={project.id + ':' + artifactPath} projectId={project.id} projectRevision={selected.revision}
+                path={artifactPath} content={project.artifacts.find(a => a.path === artifactPath)!.content} italian={lang === 'it'}/>}</Card>}
           {project.review && <Card className="panel"><h2>{t.review}</h2><pre>{project.review}</pre></Card>}
         </>}
         {view === 'suites' && <>

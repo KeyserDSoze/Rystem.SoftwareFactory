@@ -133,3 +133,18 @@ On a project, Copilot can read the current fictional stakeholder personas and
 propose a replacement list. Preview the changes, then apply or reject them.
 Undo requires that no later stakeholder edit has been saved. The next work
 step uses the new personas and records the revision in the run history.
+
+## Artifact review comments
+
+On a project, Copilot can read up to eight review threads, optionally for
+the selected artifact. Ask it to propose a comment with an exact quote and
+UTF-16 offset. Preview and approve or reject it. Undo withdraws the comment
+only while the thread remains unchanged. A changed project revision invalidates
+a pending proposal.
+
+Copilot can also propose changing one thread's status to open, later, handled
+or dismissed. Apply and undo check the thread revision. A reply or another
+status change prevents undo of an older proposal.
+
+Bulk status changes and tag filters are not yet available. Copilot reads up to
+eight threads per request. Use the artifact editor to inspect all file threads.
