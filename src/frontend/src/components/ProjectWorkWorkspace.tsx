@@ -21,6 +21,22 @@ const available = (stage: Project['stage']): ProjectWorkKind[] => {
   }
 };
 
+const evaluable = (project: Project): ProjectWorkKind[] => {
+  const stage = project.stage;
+  const after = (stages: Project['stage'][]) => stages.includes(stage);
+  return kinds.filter(kind => {
+    if (kind === 'design') return project.features.length > 0;
+    if (kind === 'review') return !!project.review?.trim();
+    if (kind === 'tests') return after(['TestsReady', 'RedVerified', 'CodeReady', 'GreenVerified', 'Reviewed']) &&
+      project.artifacts.some(a => a.path.startsWith('tests/'));
+    if (kind === 'code') return after(['CodeReady', 'GreenVerified', 'Reviewed']) &&
+      project.artifacts.some(a => a.path.startsWith('src/'));
+    return after(['ScriptReady', 'ScriptApproved', 'TestsReady', 'RedVerified', 'CodeReady', 'GreenVerified', 'Reviewed']) &&
+      project.artifacts.some(a => !a.path.startsWith('tests/') && (!a.path.startsWith('src/') ||
+        a.path.endsWith('.csproj') || a.path.endsWith('/package.json') || a.path.endsWith('.slnx')));
+  });
+};
+
 export function ProjectTeamSettings({ value, onChange, italian }: {
   value: Settings; onChange: (v: Settings) => void; italian: boolean;
 }) {
@@ -115,6 +131,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
   const [selected, setSelected] = useState('');
   const [feature, setFeature] = useState('');
   const [choiceMode, setChoiceMode] = useState('off');
+  const [evaluationKind, setEvaluationKind] = useState<ProjectWorkKind>('design');
   const [query, setQuery] = useState('');
   const [context, setContext] = useState<{ estimatedTokens: number; truncated: boolean; files: { path: string }[] } | null>(null);
   const [hits, setHits] = useState<{ path: string; snippet: string }[]>([]);
@@ -184,8 +201,12 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
     try { await action(); } catch (e) { setError(e instanceof Error ? e.message : 'Request failed'); }
     finally { setBusy(false); }
   };
-  const create = (kind: ProjectWorkKind) => void perform(async () => {
-    const r = await request<Stored<ProjectWorkRun>>(base + '/work', 'POST', { revision, kind, featureId: feature || null, choiceMode });
+  const evaluationKinds = evaluable(project);
+  const selectedEvaluation = evaluationKinds.includes(evaluationKind) ? evaluationKind : evaluationKinds[0];
+  const create = (kind: ProjectWorkKind, mode: 'create' | 'evaluate' = 'create') => void perform(async () => {
+    const r = await request<Stored<ProjectWorkRun>>(base + '/work', 'POST', { revision, kind,
+      featureId: mode === 'evaluate' && kind !== 'design' ? null : feature || null,
+      choiceMode: mode === 'evaluate' ? 'off' : choiceMode, mode });
     await reload(); setSelected(r.value.id);
   });
   const act = (action: 'step' | 'apply' | 'cancel') => {
@@ -283,10 +304,21 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
       </select></label>
       {available(project.stage).map(k => <Button variant="secondary" key={k} disabled={busy || (!!feature && (k === 'scaffold' || k === 'review' || project.stage === 'Draft'))}
         onClick={() => create(k)}>{tr('Start', 'Avvia')} {k}</Button>)}</div>
+    <details><summary>{tr('Evaluate existing work', 'Valuta il lavoro esistente')}</summary>
+      <p>{tr('Review a saved deliverable without creating or applying changes.',
+        'Valuta un risultato salvato senza creare o applicare modifiche.')}</p>
+      {evaluationKinds.length ? <div className="action-row"><label>{tr('Deliverable', 'Risultato')}
+        <select className="ui-input" value={selectedEvaluation} onChange={e => setEvaluationKind(e.target.value as ProjectWorkKind)}>
+          {evaluationKinds.map(k => <option key={k} value={k}>{k}</option>)}
+        </select></label>
+        <Button variant="secondary" disabled={busy || !!running} onClick={() => create(selectedEvaluation, 'evaluate')}>
+          {tr('Start evaluation', 'Avvia valutazione')}</Button></div> :
+        <p>{tr('No saved deliverables are available yet.', 'Non ci sono ancora risultati salvati.')}</p>}
+    </details>
     {runs.length > 0 && <label>{tr('Team work sessions', 'Sessioni della squadra')}<select className="ui-input" value={run?.value.id ?? ''} onChange={e => setSelected(e.target.value)}>
-      {runs.map(r => <option key={r.value.id} value={r.value.id}>{r.value.kind} · {r.value.featureId ?? 'all'} · {r.value.phase} · {r.value.id.slice(0, 8)}</option>)}</select></label>}
+      {runs.map(r => <option key={r.value.id} value={r.value.id}>{r.value.kind} · {r.value.mode === 'evaluate' ? tr('evaluation', 'valutazione') + ' · ' : ''}{r.value.featureId ?? 'all'} · {r.value.phase} · {r.value.id.slice(0, 8)}</option>)}</select></label>}
     {run && <div className="team-card">
-      <strong>{run.value.kind} · {run.value.phase} · {tr('round', 'ciclo')} {run.value.round}</strong>
+      <strong>{run.value.kind} · {run.value.mode === 'evaluate' ? tr('evaluation', 'valutazione') + ' · ' : ''}{run.value.phase} · {tr('round', 'ciclo')} {run.value.round}</strong>
       <p>{tr('Lead', 'Responsabile')} · {run.value.lineup.creator.id} · {tr('Reviewers', 'Revisori')} · {run.value.lineup.reviewers.map(r => r.id).join(', ')} · {tr('Project manager', 'Capo progetto')} · {run.value.lineup.projectManager.id} · {run.value.calls} AI</p>
       {!!run.value.stakeholderHistory?.length && <details><summary>{tr('Stakeholder history', 'Cronologia stakeholder')}</summary>
         {run.value.stakeholderHistory.map(s => <div key={s.firstCall}>
@@ -310,7 +342,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
           <Button disabled={busy} onClick={() => act('step')}>{tr('Next step', 'Prossimo passo')}</Button>
           <Button variant="secondary" disabled={busy} onClick={advance}>{tr('Run to decision', 'Esegui fino alla decisione')}</Button></>}
         {run.value.phase === 'awaiting-approval' && <Button disabled={busy} onClick={() => act('apply')}>{tr('Apply candidate', 'Applica proposta')}</Button>}
-        {!['applied', 'cancelled'].includes(run.value.phase) && <Button variant="ghost"
+        {!['applied', 'cancelled', 'evaluated'].includes(run.value.phase) && <Button variant="ghost"
           disabled={(busy && activeRun !== run.value.id) || !!running} onClick={() => void interrupt()}>{tr('Cancel run', 'Annulla esecuzione')}</Button>}
       </div>
       {run.value.phase === 'awaiting-choice' && <ProjectChoices key={run.value.id + ':' + run.value.round}
@@ -370,9 +402,9 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
       {run.value.versions.map((v, i) => <details key={v.round}><summary>{tr('Version', 'Versione')} {v.round} · {v.decision?.verdict ?? '…'} {v.decision?.score ?? ''}</summary>
         <pre>{comparison(i > 0 ? pretty(run.value.versions[i - 1].candidate) : '', pretty(v.candidate))}</pre>
         <details><summary>{tr('Full candidate', 'Proposta completa')}</summary><pre>{pretty(v.candidate)}</pre></details>
-        <Button variant="secondary" size="sm" disabled={busy || run.value.phase === 'applied' || run.value.phase === 'cancelled'} onClick={() => {
+        {run.value.mode !== 'evaluate' && <Button variant="secondary" size="sm" disabled={busy || run.value.phase === 'applied' || run.value.phase === 'cancelled'} onClick={() => {
           setForkRound(v.round); setForkCandidate(pretty(v.candidate));
-        }}>{tr('Fork or edit candidate', 'Crea variante o modifica')}</Button>
+        }}>{tr('Fork or edit candidate', 'Crea variante o modifica')}</Button>}
         {v.reviews.map((r, n) => <div key={n}><strong>{r.roleId}</strong><pre>{JSON.stringify({ findings: r.findings, score: r.score, criteria: r.criteria }, null, 2)}</pre></div>)}
         {v.decision && <pre>{JSON.stringify(v.decision, null, 2)}</pre>}
         {v.acceptanceReviews?.map((r, n) => <div key={'acceptance-' + n}><strong>{tr('Acceptance', 'Accettazione')} · {r.roleId}</strong>

@@ -32,7 +32,7 @@ export type ProjectTeamPreset = { id: string; name: string; kind: ProjectWorkKin
 export type ProjectTeamSelection = { presetIds: Partial<Record<ProjectWorkKind, string>> };
 export type StakeholderPersona = { id: string; name: string; role: string; goals: string[]; constraints: string[] };
 export type ProjectWorkRun = { id: string; projectId: string; baseRevision: number; kind: ProjectWorkKind; featureId: string | null;
-  phase: string; round: number; calls: number; createdAt: string; message: string | null;
+  phase: string; round: number; calls: number; createdAt: string; message: string | null; mode?: 'create' | 'evaluate';
   lineup: { creator: { id: string }; reviewers: { id: string }[]; projectManager: { id: string }; maxRounds: number; minimumScore: number; criteriaTargets?: Record<string, number>; minimumReviewerAverage?: number | null; minimumReviewerVotes?: number };
   ideas: { roleId: string; round: number; text: string }[]; selectedIdeaIndexes?: number[] | null;
   consultations?: { roleId: string; round: number; text: string }[] | null;

@@ -349,3 +349,11 @@ l’utilizzo per modello o giorno. Il lettore mostra i tentativi conservati e
 distingue prezzi e token mancanti. Non modifica budget o credenziali.
 
 ![Copilot settings](../images/copilot-settings-insights-it.png)
+
+## Valutare il lavoro esistente
+
+Nello spazio della squadra apri Valuta il lavoro esistente, seleziona un
+risultato salvato e avvia la valutazione. Consulta il verdetto e i rilievi
+nella sessione. La valutazione non applica modifiche.
+
+![Project evaluation](../images/project-evaluation-it.png)

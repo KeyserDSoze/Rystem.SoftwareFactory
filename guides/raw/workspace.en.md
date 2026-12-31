@@ -343,3 +343,11 @@ model or day. The reader reports retained attempts and distinguishes missing
 prices and tokens. It cannot change budgets or credentials.
 
 ![Copilot settings](../images/copilot-settings-insights-en.png)
+
+## Evaluate existing work
+
+In the project team workspace, expand Evaluate existing work, select a saved
+deliverable and start an evaluation. Inspect the recorded verdict and findings
+in the session. Evaluation cannot apply changes.
+
+![Project evaluation](../images/project-evaluation-en.png)

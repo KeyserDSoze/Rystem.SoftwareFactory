@@ -41,7 +41,7 @@ public sealed record ProjectWorkRun(Guid Id, Guid ProjectId, long BaseRevision, 
     DateTimeOffset? PilotStartedAt = null, WorkContribution[]? Consultations = null, ResearchExchange[]? Research = null,
     WorkAcceptance? Acceptance = null, ProjectWorkBudget? Budget = null, int AcceptanceAttempts = 0, int AcceptanceReviewerIndex = 0, int[]? SelectedIdeaIndexes = null,
     string ChoiceMode = "off", ProjectChoiceAnswer[]? ChoiceAnswers = null, bool ChoiceExtraRoundUsed = false,
-    GuidanceSnapshot? Guidance = null, GuidanceUse[]? GuidanceHistory = null, StakeholderUse[]? StakeholderHistory = null);
+    GuidanceSnapshot? Guidance = null, GuidanceUse[]? GuidanceHistory = null, StakeholderUse[]? StakeholderHistory = null, string Mode = "create");
 public sealed record ProjectDecision(Guid Id, Guid ProjectId, string Topic, string Decision, string Reason,
     DateTimeOffset At, Guid? RunId = null);
 public sealed record ContextFile(string Path, string Content, bool Truncated, int Offset = 0);
@@ -102,6 +102,51 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         if (!valid || !Kinds.Contains(kind)) throw new DomainException("This project work stage is unavailable for the project.");
         if (featureId is not null && (kind is "scaffold" or "review" || Find(p.Features, featureId) is null))
             throw new DomainException("Select an existing feature for this project work stage.");
+    }
+    private static string EvaluationSnapshot(SoftwareProject p, string kind, string? featureId)
+    {
+        if (!Kinds.Contains(kind) || featureId is not null && kind != "design")
+            throw new DomainException("Select a supported evaluation kind and scope.");
+        string snapshot;
+        if (kind == "design")
+        {
+            var features = featureId is null ? p.Features : [Find(p.Features, featureId)
+                ?? throw new DomainException("Feature not found.")];
+            if (features.Length == 0) throw new DomainException("There is no design to evaluate.");
+            snapshot = Encode(new FeaturesPayload(features));
+        }
+        else if (kind == "review")
+        {
+            if (string.IsNullOrWhiteSpace(p.Review)) throw new DomainException("There is no review to evaluate.");
+            snapshot = Encode(new ReviewPayload(p.Review));
+        }
+        else
+        {
+            bool ready = kind switch
+            {
+                "scaffold" => p.Stage is ProjectStage.ScriptReady or ProjectStage.ScriptApproved or ProjectStage.TestsReady or
+                    ProjectStage.RedVerified or ProjectStage.CodeReady or ProjectStage.GreenVerified or ProjectStage.Reviewed,
+                "tests" => p.Stage is ProjectStage.TestsReady or ProjectStage.RedVerified or ProjectStage.CodeReady or
+                    ProjectStage.GreenVerified or ProjectStage.Reviewed,
+                "code" => p.Stage is ProjectStage.CodeReady or ProjectStage.GreenVerified or ProjectStage.Reviewed,
+                _ => false
+            };
+            bool Matches(Artifact a) => kind switch
+            {
+                "tests" => a.Path.StartsWith("tests/", StringComparison.Ordinal),
+                "code" => a.Path.StartsWith("src/", StringComparison.Ordinal),
+                _ => !a.Path.StartsWith("tests/", StringComparison.Ordinal) &&
+                    (!a.Path.StartsWith("src/", StringComparison.Ordinal) ||
+                     a.Path.EndsWith(".csproj", StringComparison.Ordinal) ||
+                     a.Path.EndsWith("/package.json", StringComparison.Ordinal) ||
+                     a.Path.EndsWith(".slnx", StringComparison.Ordinal))
+            };
+            var artifacts = p.Artifacts.Where(Matches).OrderBy(a => a.Path, StringComparer.Ordinal).ToArray();
+            if (!ready || artifacts.Length == 0) throw new DomainException("There is no " + kind + " deliverable to evaluate.");
+            snapshot = Encode(new ArtifactsPayload(artifacts));
+        }
+        if (snapshot.Length > 250_000) throw new DomainException("The evaluation snapshot exceeds the size limit.");
+        return snapshot;
     }
     private static WorkLineup Lineup(FactorySettings settings, string kind, string? presetId = null)
     {
@@ -195,12 +240,15 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         }).ToArray();
     }
     public async Task<Stored<ProjectWorkRun>> Start(Guid projectId, long revision, string kind, string? featureId, CancellationToken ct,
-        DateTimeOffset? pilotStartedAt = null, string choiceMode = "off")
+        DateTimeOffset? pilotStartedAt = null, string choiceMode = "off", string mode = "create")
     {
         if (choiceMode is not ("off" or "before-apply" or "loop")) throw new DomainException("Invalid project choice mode.");
+        if (mode is not ("create" or "evaluate") || mode == "evaluate" && (choiceMode != "off" || pilotStartedAt is not null))
+            throw new DomainException("Invalid project work mode.");
         var project = await factory.Project(projectId, ct);
         if (project.Revision != revision) throw new ConcurrencyException();
-        CheckStage(project.Value, kind, featureId);
+        string? snapshot = mode == "evaluate" ? EvaluationSnapshot(project.Value, kind, featureId) : null;
+        if (mode == "create") CheckStage(project.Value, kind, featureId);
         var settings = (await factory.Settings(ct)).Value;
         var selection = (await new ProjectTeamAssignments(store, factory).Get(projectId, ct)).Value;
         var preset = ProjectTeamPresetRules.Resolve(settings, kind, selection.PresetIds.GetValueOrDefault(kind));
@@ -213,7 +261,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 a.MinimumScore, a.CriteriaTargets, a.MinimumReviewerAverage, a.MinimumReviewerVotes);
         }
         RoleProfile[] brainstorm = [];
-        if (kind == "design" && project.Value.Stage == ProjectStage.Draft)
+        if (mode == "create" && kind == "design" && project.Value.Stage == ProjectStage.Draft)
         {
             var (roles, rounds) = SquadExecution.Plan(settings, "brainstorm");
             if (roles.Length == 0) roles = [new("brainstormer", "Explore alternatives and assumptions.", "brainstorm")];
@@ -223,7 +271,9 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         var run = new ProjectWorkRun(Guid.NewGuid(), projectId, revision, kind, featureId, lineup,
             brainstorm.Length > 0 ? "brainstorm" : (lineup.Consultants?.Length ?? 0) > 0 ? "consult" : "create", 1, 0, [], 0, DateTimeOffset.UtcNow, brainstorm, [], PilotStartedAt: pilotStartedAt,
             Acceptance: acceptance, Budget: preset?.Budget, ChoiceMode: choiceMode,
-            Guidance: new(guidance.Value.Text, guidance.Revision));
+            Guidance: new(guidance.Value.Text, guidance.Revision), Mode: mode);
+        if (snapshot is not null)
+            run = run with { Phase = "review", Versions = [new(1, snapshot, [], null)] };
         return new(run, await store.Save("editorial-run", run.Id.ToString(), run, 0, ct));
     }
     private async Task<(WorkLease Lease, long Revision)> Acquire(Guid id, CancellationToken ct)
@@ -381,7 +431,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             using var budgetScope = AiBudgetContext.Enter(r.Id, r.Budget?.MaxCostUsd);
             var project = await factory.Project(r.ProjectId, ct);
             if (project.Revision != r.BaseRevision) throw new ConcurrencyException();
-            CheckStage(project.Value, r.Kind, r.FeatureId);
+            if (r.Mode != "evaluate") CheckStage(project.Value, r.Kind, r.FeatureId);
             var p = project.Value;
             // Read once per step. Edits made during the provider call take effect
             // on the next step, and the completed step retains its own revision.
@@ -479,21 +529,23 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                     "Address every acceptance finding in order. Do not request research.",
                     new { context, candidate = last.Candidate, reviews, minimumScore = voting.MinimumScore }, ct);
                 var decision = Parse<WorkDecision>(response);
-                if (decision.Research is not null) throw new DomainException("Acceptance cannot request research.");
+                if (decision.Research is not null || r.Mode == "evaluate" && decision.Choices is { Length: > 0 })
+                    throw new DomainException("Acceptance cannot request research or evaluation choices.");
                 ValidateDecision(decision, reviews);
                 versions[^1] = last with { AcceptanceDecision = decision };
                 bool approved = decision.Verdict == "approve" && decision.Score >= voting.MinimumScore && WorkVoting.Passes(reviews, voting);
                 int attempts = r.AcceptanceAttempts + 1;
                 bool exhausted = attempts >= voting.MaxRounds || r.Round >= r.Lineup.MaxRounds;
-                next = r with { Phase = approved ? ApprovalPhase(r, last.Decision) : exhausted ? "exhausted" : "create",
-                    Round = approved || exhausted ? r.Round : r.Round + 1, AcceptanceAttempts = attempts,
+                next = r with { Phase = r.Mode == "evaluate" ? "evaluated" :
+                        approved ? ApprovalPhase(r, last.Decision) : exhausted ? "exhausted" : "create",
+                    Round = r.Mode == "evaluate" || approved || exhausted ? r.Round : r.Round + 1, AcceptanceAttempts = attempts,
                     Versions = [.. versions], Calls = r.Calls + 1 };
             }
             else
             {
                 if (last is null) throw new DomainException("No candidate to decide.");
                 var requests = r.Research ?? [];
-                var canResearch = requests.Length < r.Lineup.MaxResearchRequests &&
+                var canResearch = r.Mode != "evaluate" && requests.Length < r.Lineup.MaxResearchRequests &&
                     !requests.Any(x => x.Request is not null && x.Outcome == "pending");
                 var researchInstruction = canResearch
                     ? " You may request factual research by including research:{query,reason}. Use a short public query without project secrets and a reason. Set verdict to revise when requesting research. The user must approve external search."
@@ -504,7 +556,9 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                       "Ask at most 5 questions. Respect recorded user choices and do not ask them again. " +
                       "Omit choices when no user decision is needed."
                     : "";
-                var response = await Call(r.Lineup.ProjectManager, "Decide on the candidate and independent findings. Return only " +
+                var response = await Call(r.Lineup.ProjectManager, (r.Mode == "evaluate"
+                    ? "Evaluate the existing snapshot and independent findings. Do not propose changes or request choices. "
+                    : "Decide on the candidate and independent findings. ") + "Return only " +
                     "{\"verdict\":\"approve|revise\",\"score\":0,\"reason\":\"why\",\"actions\":[{\"finding\":0,\"decision\":\"accept|reject\",\"reason\":\"why\",\"fix\":\"specific fix or empty\"}]}. " +
                     "Number findings from zero in review order and address every finding." + researchInstruction + choiceInstruction,
                     new { context, candidate = last.Candidate, reviews = last.Reviews, consultations = r.Consultations,
@@ -512,22 +566,34 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 var decision = Parse<WorkDecision>(response);
                 ValidateDecision(decision, last.Reviews);
                 if (r.ChoiceMode is "before-apply" or "loop") ValidateChoices(decision.Choices);
-                versions[^1] = last with { Decision = decision };
-                if (decision.Research is { } research)
+                if (r.Mode == "evaluate")
                 {
-                    if (!canResearch || string.IsNullOrWhiteSpace(research.Query) || research.Query.Length > 200 ||
-                        string.IsNullOrWhiteSpace(research.Reason) || research.Reason.Length > 2000 ||
-                        requests.Any(x => string.Equals(x.Request.Query.Trim(), research.Query.Trim(), StringComparison.OrdinalIgnoreCase)))
-                        throw new DomainException("Invalid or repeated research request.");
-                    next = r with { Phase = "awaiting-research", Research = [.. requests, new(research, null, "pending")],
+                    if (decision.Research is not null || decision.Choices is { Length: > 0 })
+                        throw new DomainException("Evaluation cannot request research or user choices.");
+                    versions[^1] = last with { Decision = decision };
+                    next = r with { Phase = r.Acceptance is null ? "evaluated" :
+                        r.Acceptance.Reviewers.Length == 0 ? "acceptance-decide" : "acceptance-review",
                         Versions = [.. versions], Calls = r.Calls + 1 };
                 }
                 else
                 {
-                    next = r.ChoiceMode == "loop" && decision.Choices is { Length: > 0 }
-                        ? r with { Phase = "awaiting-choice" }
-                        : AfterManager(r, versions[^1]);
-                    next = next with { Versions = [.. versions], Calls = r.Calls + 1 };
+                    versions[^1] = last with { Decision = decision };
+                    if (decision.Research is { } research)
+                    {
+                        if (!canResearch || string.IsNullOrWhiteSpace(research.Query) || research.Query.Length > 200 ||
+                            string.IsNullOrWhiteSpace(research.Reason) || research.Reason.Length > 2000 ||
+                            requests.Any(x => string.Equals(x.Request.Query.Trim(), research.Query.Trim(), StringComparison.OrdinalIgnoreCase)))
+                            throw new DomainException("Invalid or repeated research request.");
+                        next = r with { Phase = "awaiting-research", Research = [.. requests, new(research, null, "pending")],
+                            Versions = [.. versions], Calls = r.Calls + 1 };
+                    }
+                    else
+                    {
+                        next = r.ChoiceMode == "loop" && decision.Choices is { Length: > 0 }
+                            ? r with { Phase = "awaiting-choice" }
+                            : AfterManager(r, versions[^1]);
+                        next = next with { Versions = [.. versions], Calls = r.Calls + 1 };
+                    }
                 }
             }
             var history = r.GuidanceHistory ?? [];
@@ -543,6 +609,8 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 next = next with { StakeholderHistory = uses };
             }
             ct.ThrowIfCancellationRequested();
+            if (r.Mode == "evaluate" && (await factory.Project(r.ProjectId, ct)).Revision != r.BaseRevision)
+                throw new ConcurrencyException();
             if (pilotLease is Guid owner)
             {
                 var pilot = await store.Get<AutopilotSession>("autopilot", r.ProjectId.ToString(), ct);
@@ -674,7 +742,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         {
             var item = await Get(id, ct); var r = item.Value;
             if (item.Revision != revision) throw new ConcurrencyException();
-            if (r.Phase != "awaiting-approval") throw new DomainException("Only a reviewed candidate can be applied.");
+            if (r.Mode == "evaluate" || r.Phase != "awaiting-approval") throw new DomainException("Only a reviewed candidate can be applied.");
             var updated = await factory.Change(r.ProjectId, r.BaseRevision,
                 p => Materialize(p, r, r.Versions[^1].Candidate), ct);
             var next = r with { Phase = "applied", AppliedRevision = updated.Revision };
@@ -698,7 +766,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         {
             var item = await Get(id, ct);
             if (item.Revision != revision) throw new ConcurrencyException();
-            if (item.Value.Phase is "applied" or "cancelled") throw new DomainException("This run cannot be cancelled.");
+            if (item.Value.Phase is "applied" or "cancelled" or "evaluated") throw new DomainException("This run cannot be cancelled.");
             var next = item.Value with { Phase = "cancelled" };
             return new(next, await store.Save("editorial-run", id.ToString(), next, revision, ct));
         }
@@ -710,6 +778,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         var source = await Get(id, ct);
         if (source.Revision != revision) throw new ConcurrencyException();
         var r = source.Value;
+        if (r.Mode == "evaluate") throw new DomainException("Evaluation snapshots cannot be forked.");
         var project = await factory.Project(r.ProjectId, ct);
         if (project.Revision != r.BaseRevision) throw new ConcurrencyException();
         CheckStage(project.Value, r.Kind, r.FeatureId);
