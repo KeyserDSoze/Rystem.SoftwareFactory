@@ -104,9 +104,10 @@ up to 8,000 characters of project preferences. Use Reload guidance to fetch
 the latest revision after a conflict. Reloading discards the local draft after
 confirmation. Do not include secrets.
 
-New team runs capture the saved text and revision. All roles in that run use
-the same snapshot, including after a fork. Start a new run to use updated
-guidance. Existing runs without a snapshot use empty guidance. Legacy direct
-generation reads the latest guidance at each step. The guidance is included
-in the context sent to configured AI providers and cannot guarantee that a
-model follows it.
+Each team step reads the latest saved guidance before calling the provider.
+A change during a call takes effect on the next step. The work session records
+the text, revision, phase and first call using each revision in Guidance history.
+Failed steps do not record a completed use. Forks start a new history and use
+the current guidance. Legacy direct generation also reads the latest guidance
+at each step. Guidance is sent to configured AI providers and cannot guarantee
+that a model follows it.

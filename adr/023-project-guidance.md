@@ -14,3 +14,5 @@ original guidance. Older runs without a snapshot use empty guidance.
 Guidance is included in project context sent to configured AI providers.
 It does not override system constraints or guarantee model compliance.
 Do not store secrets in guidance.
+
+The snapshot behavior is superseded by [ADR 024](024-live-project-guidance.md).

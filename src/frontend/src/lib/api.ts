@@ -41,7 +41,8 @@ export type ProjectWorkRun = { id: string; projectId: string; baseRevision: numb
     acceptanceReviews?: { roleId: string; score?: number | null; criteria?: Record<string, number> | null; findings: unknown[] }[] | null;
     acceptanceDecision?: { verdict: string; score: number; reason: string } | null }[];
   acceptance?: { reviewers: { id: string }[]; projectManager: { id: string }; maxRounds: number } | null; budget?: WorkBudget | null;
-  choiceMode?: string; choiceAnswers?: { round: number; question: string; answer: string; recommended: boolean }[] | null };
+  choiceMode?: string; choiceAnswers?: { round: number; question: string; answer: string; recommended: boolean }[] | null;
+  guidanceHistory?: { firstCall: number; phase: string; round: number; guidance: { text: string; revision: number } }[] | null };
 export type Decision = { id: string; topic: string; decision: string; reason: string; at: string; runId: string | null };
 export type Autopilot = { projectId: string; status: string; repairs: number; maxRepairs: number; message: string | null;
   maxAiCalls: number; autoApproveDesign: boolean; autoApproveScaffold: boolean; useTeamWorkflow?: boolean; autoApplyTeamWork?: boolean };

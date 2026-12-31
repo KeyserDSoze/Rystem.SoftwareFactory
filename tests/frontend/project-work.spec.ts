@@ -22,6 +22,7 @@ test('work candidates are reviewed before applying', async ({ page }) => {
     } else if (path === '/projects/' + id + '/work') result = run ? [run] : [];
     else if (path === '/work/run/step') {
       run = { revision: 2, value: { ...run!.value, phase: 'awaiting-approval', calls: 3,
+        guidanceHistory: [{ firstCall: 1, phase: 'create', round: 1, guidance: { revision: 2, text: 'Use DDD' } }],
         versions: [{ round: 1, candidate: '{"features":[]}', reviews: [], decision: { verdict: 'approve', score: 9 } }] } };
       result = run;
     } else if (path === '/work/run/apply') {
@@ -38,6 +39,8 @@ test('work candidates are reviewed before applying', async ({ page }) => {
   await panel.getByRole('button', { name: 'Start design' }).click();
   await panel.getByRole('button', { name: 'Next step' }).click();
   await expect(panel.getByRole('button', { name: 'Apply candidate' })).toBeVisible();
+  await panel.getByText('Guidance history').click();
+  await expect(panel.getByText('Use DDD')).toBeVisible();
   await panel.getByRole('button', { name: 'Apply candidate' }).click();
   await expect(panel.getByText('design · applied', { exact: false })).toBeVisible();
 });

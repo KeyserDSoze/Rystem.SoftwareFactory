@@ -173,6 +173,6 @@ Scegli A ogni ciclo per valutare le alternative dopo ogni decisione del capo pro
 
 ![User choices / Scelte utente](../images/round-choices-it.png)
 
-Nell’area della squadra apri Guida permanente del progetto per salvare le preferenze delle nuove sessioni. Le sessioni esistenti conservano la guida iniziale. Non inserire segreti.
+Apri Guida permanente del progetto per aggiornare le preferenze. Le modifiche valgono dal prossimo passo. La cronologia mostra le revisioni usate. Una chiamata in corso conserva la guida iniziale. Non inserire segreti.
 
 ![Project guidance / Guida del progetto](../images/project-guidance-it.png)

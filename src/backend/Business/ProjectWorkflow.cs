@@ -14,6 +14,7 @@ public sealed record ProjectChoiceSelection(int Question, int? Alternative, stri
 public sealed record ProjectChoiceAnswer(int Round, string Question, string Answer, bool Recommended);
 public sealed record ProjectGuidance(string Text);
 public sealed record GuidanceSnapshot(string Text, long Revision);
+public sealed record GuidanceUse(int FirstCall, string Phase, int Round, GuidanceSnapshot Guidance);
 public sealed record ResearchExchange(ManagerResearch Request, Guid? NoteId, string Outcome, string? DecisionReason = null);
 public sealed record WorkDecision(string Verdict, double Score, string Reason, WorkAction[] Actions,
     ManagerResearch? Research = null, ProjectChoice[]? Choices = null);
@@ -40,7 +41,7 @@ public sealed record ProjectWorkRun(Guid Id, Guid ProjectId, long BaseRevision, 
     DateTimeOffset? PilotStartedAt = null, WorkContribution[]? Consultations = null, ResearchExchange[]? Research = null,
     WorkAcceptance? Acceptance = null, ProjectWorkBudget? Budget = null, int AcceptanceAttempts = 0, int AcceptanceReviewerIndex = 0, int[]? SelectedIdeaIndexes = null,
     string ChoiceMode = "off", ProjectChoiceAnswer[]? ChoiceAnswers = null, bool ChoiceExtraRoundUsed = false,
-    GuidanceSnapshot? Guidance = null);
+    GuidanceSnapshot? Guidance = null, GuidanceUse[]? GuidanceHistory = null);
 public sealed record ProjectDecision(Guid Id, Guid ProjectId, string Topic, string Decision, string Reason,
     DateTimeOffset At, Guid? RunId = null);
 public sealed record ContextFile(string Path, string Content, bool Truncated, int Offset = 0);
@@ -353,8 +354,9 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             if (project.Revision != r.BaseRevision) throw new ConcurrencyException();
             CheckStage(project.Value, r.Kind, r.FeatureId);
             var p = project.Value;
-            var context = (await Context(r.ProjectId, r.FeatureId ?? r.Kind, r.FeatureId, ct, r.Budget is null))
-                with { Guidance = r.Guidance ?? new("", 0) };
+            // Read once per step. Edits made during the provider call take effect
+            // on the next step, and the completed step retains its own revision.
+            var context = await Context(r.ProjectId, r.FeatureId ?? r.Kind, r.FeatureId, ct, r.Budget is null);
             var researchEvidence = await ResearchEvidence(r, ct);
             var versions = r.Versions.ToList();
             var last = versions.LastOrDefault();
@@ -499,6 +501,11 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                     next = next with { Versions = [.. versions], Calls = r.Calls + 1 };
                 }
             }
+            var history = r.GuidanceHistory ?? [];
+            var used = context.Guidance ?? new GuidanceSnapshot("", 0);
+            if (history.Length == 0 || history[^1].Guidance.Revision != used.Revision)
+                history = [.. history, new(r.Calls + 1, r.Phase, r.Round, used)];
+            next = next with { GuidanceHistory = history };
             return new(next, await store.Save("editorial-run", id.ToString(), next, revision, ct));
         }
         finally { await Release(id, lease); }
@@ -643,7 +650,8 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         var fork = r with { Id = Guid.NewGuid(), Phase = "review", Round = 1, ReviewerIndex = 0,
             Versions = [new(1, text, [], null)], Calls = 0, CreatedAt = DateTimeOffset.UtcNow,
             AppliedRevision = null, Message = null, Consultations = null, Research = null, AcceptanceAttempts = 0, AcceptanceReviewerIndex = 0,
-            ChoiceAnswers = null, ChoiceExtraRoundUsed = false, ParentRunId = r.Id, ParentRound = round, PilotStartedAt = null };
+            ChoiceAnswers = null, ChoiceExtraRoundUsed = false, GuidanceHistory = null,
+            ParentRunId = r.Id, ParentRound = round, PilotStartedAt = null };
         return new(fork, await store.Save("editorial-run", fork.Id.ToString(), fork, 0, ct));
     }
 

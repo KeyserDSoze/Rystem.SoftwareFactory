@@ -241,6 +241,11 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
     {run && <div className="team-card">
       <strong>{run.value.kind} · {run.value.phase} · {tr('round', 'ciclo')} {run.value.round}</strong>
       <p>{tr('Lead', 'Responsabile')} · {run.value.lineup.creator.id} · {tr('Reviewers', 'Revisori')} · {run.value.lineup.reviewers.map(r => r.id).join(', ')} · {tr('Project manager', 'Capo progetto')} · {run.value.lineup.projectManager.id} · {run.value.calls} AI</p>
+      {!!run.value.guidanceHistory?.length && <details><summary>{tr('Guidance history', 'Cronologia della guida')}</summary>
+        {run.value.guidanceHistory.map(g => <div key={g.firstCall}>
+          <strong>{tr('Revision', 'Revisione')} {g.guidance.revision} · {tr('from call', 'dalla chiamata')} {g.firstCall} · {g.phase} · {g.round}</strong>
+          <p>{g.guidance.text || tr('No guidance', 'Nessuna guida')}</p>
+        </div>)}</details>}
       {run.value.acceptance && <p>{tr('Acceptance team', 'Squadra di accettazione')} ·
         {' '}{run.value.acceptance.reviewers.map(r => r.id).join(', ') || '—'} · {run.value.acceptance.projectManager.id}</p>}
       {run.value.budget && <p>{tr('Preset budget', 'Budget del preset')} · {JSON.stringify(run.value.budget)} · {run.value.calls} AI</p>}

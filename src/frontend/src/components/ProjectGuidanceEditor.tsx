@@ -34,8 +34,8 @@ export function ProjectGuidanceEditor({ projectId, italian }: { projectId: strin
     finally { setBusy(false); }
   };
   return <details className="job"><summary>{tr('Standing project guidance', 'Guida permanente del progetto')}</summary>
-    <p>{tr('These preferences apply to new work sessions. Existing sessions retain their starting guidance. Do not include secrets.',
-      'Queste preferenze valgono per le nuove sessioni. Le sessioni esistenti conservano la guida iniziale. Non inserire segreti.')}</p>
+    <p>{tr('Saved preferences apply from the next work step. A running AI call keeps its original guidance. Do not include secrets.',
+      'Le preferenze salvate valgono dal prossimo passo. Una chiamata AI in corso conserva la guida iniziale. Non inserire segreti.')}</p>
     <label>{tr('Project guidance', 'Guida del progetto')}<Textarea maxLength={8000} value={draft} onChange={e => setDraft(e.target.value)}/></label>
     <div className="action-row">
       <Button disabled={busy || !saved || draft.trim() === saved.value.text} onClick={() => void perform(async () => {
