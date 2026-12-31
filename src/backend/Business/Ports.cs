@@ -22,8 +22,17 @@ public sealed record AiUsage(Guid Id, string Task, string IntegrationId, string 
 
 public sealed record AiRouteAttempt(Guid? UsageId, int TargetIndex, int AttemptIndex, string IntegrationId,
     string Model, string Provider, string Status, bool Sent, bool RetryScheduled, DateTimeOffset At, long DurationMs);
+// Persisted before dispatch. A crash can leave delivery to the provider unknown.
+public sealed record AiPendingAttempt(Guid UsageId, int TargetIndex, int AttemptIndex, string IntegrationId,
+    string Model, string Provider, DateTimeOffset StartedAt);
 public sealed record AiRequestTrace(Guid Id, string Task, string Mode, DateTimeOffset StartedAt,
-    DateTimeOffset? FinishedAt, string Status, AiRouteAttempt[] Attempts);
+    DateTimeOffset? FinishedAt, string Status, AiRouteAttempt[] Attempts,
+    DateTimeOffset? LastHeartbeatAt = null, DateTimeOffset? LeaseExpiresAt = null,
+    AiPendingAttempt? PendingAttempt = null, DateTimeOffset? RecoveredAt = null);
+public interface IRunningAiTraceStore
+{
+    Task<Stored<AiRequestTrace>[]> RunningAiTraces(CancellationToken ct);
+}
 
 public interface IAiRouter
 {

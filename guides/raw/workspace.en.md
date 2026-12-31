@@ -247,6 +247,13 @@ The list shows the latest 200 requests, including embedding batches.
 
 ![AI request traces](../images/ai-request-traces-en.png)
 
+An interrupted request shows the last heartbeat and recovery time. A pending
+attempt may have reached the provider. Its outcome is unknown and recovery
+does not retry it.
+
+![Interrupted request](../images/ai-trace-recovery-en.png)
+
+
 ## Inspect AI routing in Copilot
 
 Open Settings or AI teams and ask Copilot to explain a task route. The routing

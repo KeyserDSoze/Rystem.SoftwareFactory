@@ -91,7 +91,7 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
                     var attempt = new StreamAttempt { Delay = TimeSpan.FromMilliseconds(250 * (1 << index)) };
                     Exception? error = null;
                     bool retry = false;
-                    var iterator = StreamTarget(integration, messages, tools, attempt, ct).GetAsyncEnumerator(ct);
+                    var iterator = StreamTarget(integration, messages, tools, attempt, trace, targetIndex, index, ct).GetAsyncEnumerator(ct);
                     try
                     {
                         while (true)
@@ -145,7 +145,7 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
     }
 
     private async IAsyncEnumerable<AiStreamPart> StreamTarget(AiIntegration integration,
-        AiChatMessage[] messages, AiToolDefinition[] tools, StreamAttempt attempt,
+        AiChatMessage[] messages, AiToolDefinition[] tools, StreamAttempt attempt, AiRouteTraceRecorder trace, int targetIndex, int attemptIndex,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
         var root = integration.BaseUrl.TrimEnd('/');
@@ -173,6 +173,7 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
         var content = new System.Text.StringBuilder();
         var calls = new SortedDictionary<int, (System.Text.StringBuilder Id, System.Text.StringBuilder Name, System.Text.StringBuilder Args)>();
         bool finished = false, done = false;
+        await trace.BeginAttempt(new(attempt.UsageId.Value, targetIndex, attemptIndex, integration.Id, integration.Model, integration.Provider, attempt.At));
         attempt.Sent = true;
         using var response = await clients.CreateClient("ai").SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!response.IsSuccessStatusCode)
@@ -286,9 +287,11 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
         else request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
         request.Content = JsonContent.Create(new { model = integration.EmbeddingModel, input = texts });
         int? tokens = null; double? cost = null; string status = "provider-error";
-        var started = Environment.TickCount64; var at = DateTimeOffset.UtcNow; var usageId = Guid.NewGuid();
+        var started = Environment.TickCount64; var at = DateTimeOffset.UtcNow; var usageId = Guid.NewGuid(); bool sent = false;
         try
         {
+            await trace.BeginAttempt(new(usageId, 0, 0, integration.Id, integration.EmbeddingModel!, integration.Provider, at));
+            sent = true;
             using var response = await clients.CreateClient("ai").SendAsync(request, ct);
             if (!response.IsSuccessStatusCode) { status = "http-" + (int)response.StatusCode; throw new SemanticProviderException("Embedding request failed."); }
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
@@ -310,7 +313,7 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
             await Record(new(usageId, "embedding", integration.Id, integration.EmbeddingModel!, status, at,
                 duration, estimate, tokens, null, cost, trace.Id, 0, 0, "embedding"));
             await trace.Attempt(new(usageId, 0, 0, integration.Id, integration.EmbeddingModel!, integration.Provider,
-                status, true, false, at, duration));
+                status, sent, false, at, duration));
         }
     }
 
@@ -394,6 +397,8 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
                             name = t.Name, description = t.Description, parameters = t.Parameters } });
                     if (integration.MaxOutputTokens is int limit) body["max_tokens"] = limit;
                     request.Content = JsonContent.Create(body);
+                    await trace.BeginAttempt(new(usageId, targetIndex, attempt, integration.Id, integration.Model,
+                        integration.Provider, DateTimeOffset.UtcNow));
                     sent = true;
                     using var response = await clients.CreateClient("ai").SendAsync(request, ct);
                     if (!response.IsSuccessStatusCode)

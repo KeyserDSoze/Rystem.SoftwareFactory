@@ -84,6 +84,7 @@ if (origins.Length > 0)
     builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(origins.Select(x => x.TrimEnd('/')).ToArray())
         .AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddHostedService<Factory.Applications.AutopilotWorker>();
+builder.Services.AddHostedService<Factory.Applications.AiTraceRecoveryWorker>();
 var memory = builder.Configuration.GetValue<bool>("Storage:UseMemory");
 if (memory)
     builder.Services.AddSingleton<IDocumentStore, MemoryDocumentStore>();

@@ -49,7 +49,7 @@ public sealed class MemoryDocumentStore : IDocumentStore
 
 }
 
-public sealed class PostgresDocumentStore(NpgsqlDataSource dataSource) : IDocumentStore
+public sealed class PostgresDocumentStore(NpgsqlDataSource dataSource) : IDocumentStore, IRunningAiTraceStore
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -59,7 +59,9 @@ public sealed class PostgresDocumentStore(NpgsqlDataSource dataSource) : IDocume
             CREATE TABLE IF NOT EXISTS factory_documents (
                 kind text NOT NULL, id text NOT NULL, revision bigint NOT NULL,
                 payload jsonb NOT NULL, PRIMARY KEY (kind, id)
-            )
+            );
+            CREATE INDEX IF NOT EXISTS factory_running_ai_traces ON factory_documents (id)
+                WHERE kind = 'ai-request-trace' AND payload->>'status' = 'running'
             """);
         await cmd.ExecuteNonQueryAsync(ct);
     }
@@ -83,6 +85,19 @@ public sealed class PostgresDocumentStore(NpgsqlDataSource dataSource) : IDocume
         List<Stored<T>> result = [];
         while (await reader.ReadAsync(ct))
             result.Add(new(JsonSerializer.Deserialize<T>(reader.GetString(0), Json)!, reader.GetInt64(1)));
+        return [.. result];
+    }
+
+    public async Task<Stored<AiRequestTrace>[]> RunningAiTraces(CancellationToken ct)
+    {
+        await using var cmd = dataSource.CreateCommand("""
+            SELECT payload::text, revision FROM factory_documents
+            WHERE kind = 'ai-request-trace' AND payload->>'status' = 'running'
+            """);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        List<Stored<AiRequestTrace>> result = [];
+        while (await reader.ReadAsync(ct))
+            result.Add(new(JsonSerializer.Deserialize<AiRequestTrace>(reader.GetString(0), Json)!, reader.GetInt64(1)));
         return [.. result];
     }
 

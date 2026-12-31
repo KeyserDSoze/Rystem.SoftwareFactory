@@ -72,6 +72,25 @@ public sealed class PostgresDocumentStoreTests
     }
 
     [PostgresFact]
+    public async Task TraceRecoveryQueriesRunningDocumentsAndPreservesCompletedTraces()
+    {
+        await using var db = await Database.Create();
+        var now = DateTimeOffset.UtcNow;
+        var trace = new AiRequestTrace(Guid.NewGuid(), "analysis", "text", now.AddMinutes(-5), null, "running", [],
+            now.AddMinutes(-4), now.AddMinutes(-2), new(Guid.NewGuid(), 0, 0, "primary", "model", "provider", now.AddMinutes(-4)));
+        var done = trace with { Id = Guid.NewGuid(), Status = "succeeded", FinishedAt = now };
+        await db.Store.Save("ai-request-trace", trace.Id.ToString(), trace, 0, default);
+        await db.Store.Save("ai-request-trace", done.Id.ToString(), done, 0, default);
+        Assert.Equal(trace.Id, Assert.Single(await db.Store.RunningAiTraces(default)).Value.Id);
+        Assert.Equal(1, await AiTraceRecovery.Recover(db.Store, now, default));
+        var recovered = (await db.Store.Get<AiRequestTrace>("ai-request-trace", trace.Id.ToString(), default))!.Value;
+        Assert.Equal("interrupted", recovered.Status);
+        Assert.Equal(trace.PendingAttempt, recovered.PendingAttempt);
+        Assert.Empty(await db.Store.RunningAiTraces(default));
+        Assert.Equal("succeeded", (await db.Store.Get<AiRequestTrace>("ai-request-trace", done.Id.ToString(), default))!.Value.Status);
+    }
+
+    [PostgresFact]
     public async Task TransactionRollsBackEarlierWritesOnAStaleRevision()
     {
         await using var db = await Database.Create();

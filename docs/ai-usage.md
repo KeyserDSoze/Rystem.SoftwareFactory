@@ -64,3 +64,17 @@ request identifier.
 Trace writes are best effort. A crash or storage failure can leave a partial
 or missing trace. Prompts, responses, endpoint URLs and credentials are
 excluded. Operators should apply a retention policy to usage and traces.
+
+## Interrupted requests
+
+New running traces have a two-minute lease renewed every 20 seconds. A worker
+checks for expired leases every 30 seconds and allows 30 seconds for clock
+skew. It marks an expired trace interrupted using its revision. Concurrent
+renewal or completion prevents the stale update. PostgreSQL indexes running
+traces. Keep replica clocks synchronized.
+
+A pending attempt was recorded before dispatch. Delivery and provider outcome
+may be unknown after a crash. Recovery records its observation time, leaves the
+actual finish time unknown and never replays the request. Older traces without
+leases remain unchanged. A prolonged process pause or storage failure can also
+leave an uncertain trace.

@@ -252,6 +252,13 @@ Lo streaming può cambiare destinazione prima dell’output. L’elenco mostra l
 
 ![Tracce delle richieste AI](../images/ai-request-traces-it.png)
 
+Una richiesta interrotta mostra l’ultimo segnale e l’ora del recupero.
+Un tentativo in attesa potrebbe essere arrivato al provider. L’esito è
+sconosciuto e il recupero non ripete l’invio.
+
+![Richiesta interrotta](../images/ai-trace-recovery-it.png)
+
+
 ## Consultare il routing AI con Copilot
 
 Apri Impostazioni o Squadre AI e chiedi a Copilot di spiegare un percorso.

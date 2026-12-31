@@ -6,13 +6,24 @@ type Usage = { id: string; task: string; integrationId: string; model: string; s
   durationMs: number; estimatedInputTokens: number; inputTokens: number | null; outputTokens: number | null; estimatedCostUsd: number | null;
   requestId?: string | null; targetIndex?: number | null; attemptIndex?: number | null; mode?: string | null };
 type Trace = { id: string; task: string; mode: string; startedAt: string; finishedAt: string | null; status: string;
+  lastHeartbeatAt?: string | null; recoveredAt?: string | null;
+  pendingAttempt?: { usageId: string; targetIndex: number; attemptIndex: number; integrationId: string; model: string; startedAt: string } | null;
   attempts: { usageId: string | null; targetIndex: number; attemptIndex: number; integrationId: string; model: string;
     provider: string; status: string; sent: boolean; retryScheduled: boolean; durationMs: number }[] };
 
 function TraceDetails({ trace: t, italian }: { trace: Trace; italian: boolean }) {
   const tr = (en: string, it: string) => italian ? it : en;
   return <details className="job"><summary>{new Date(t.startedAt).toLocaleString()} · {t.task} · {t.mode} · {t.status}</summary>
-    <p>{t.id}</p>{t.attempts.map((a, i) => <p key={i}>
+    <p>{t.id}</p>
+    {t.recoveredAt && <p>{t.pendingAttempt
+      ? tr('Recovered after the request lease expired. Provider outcome is unknown.',
+        'Recuperata dopo la scadenza della richiesta. L’esito del provider è sconosciuto.')
+      : tr('Recovered after the request lease expired. Request completion is unknown.',
+        'Recuperata dopo la scadenza della richiesta. Il completamento è sconosciuto.')} · {new Date(t.recoveredAt).toLocaleString()}</p>}
+    {t.lastHeartbeatAt && <p>{tr('Last heartbeat', 'Ultimo segnale')} · {new Date(t.lastHeartbeatAt).toLocaleString()}</p>}
+    {t.pendingAttempt && <p>{tr('Dispatch may have occurred', 'Invio eventualmente effettuato')} · {t.pendingAttempt.integrationId} / {t.pendingAttempt.model}
+      {' · '}{tr('Target', 'Destinazione')} {t.pendingAttempt.targetIndex} · {tr('attempt', 'tentativo')} {t.pendingAttempt.attemptIndex}</p>}
+    {t.attempts.map((a, i) => <p key={i}>
       {tr('Target', 'Destinazione')} {a.targetIndex} · {tr('attempt', 'tentativo')} {a.attemptIndex} · {a.integrationId} / {a.model} · {a.status}
       {' · '}{a.sent ? tr('Sent', 'Inviato') : tr('Not sent', 'Non inviato')} · {a.durationMs} ms
       {a.retryScheduled && ' · ' + tr('Retry scheduled', 'Nuovo tentativo previsto')}
