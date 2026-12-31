@@ -21,6 +21,7 @@ for (const language of ['en', 'it']) {
       else if (path === '/settings') body = { value: { language, integrations: [], routes: {}, roles: [] }, revision: 1 };
       else if (path.endsWith('/autopilot')) body = null;
       else if (path === '/projects/' + id + '/work') body = [run];
+      else if (path.endsWith('/research/search-providers')) body = ['brave', 'tavily'];
       else if (path.endsWith('/research/search')) body = [{ url: 'https://example.com/spec', evidence: 'Stock uses integer units.' }];
       else if (path.endsWith('/research/check-source')) body = { result: 'matched' };
       await route.fulfill({ json: body });

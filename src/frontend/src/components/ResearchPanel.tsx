@@ -5,7 +5,7 @@ import { SourceDiscovery } from './SourceDiscovery';
 import { Card } from './ui/card';
 import { Input, Textarea } from './ui/input';
 
-type Note = { id: string; topic: string; finding: string; sources: { url: string; evidence: string }[];
+type Note = { id: string; topic: string; finding: string; sources: { url: string; evidence: string; provider?: string | null }[];
   status: string; decision: string | null;
   sourceChecks?: { sourceIndex: number; result: 'matched' | 'not-found'; checkedAt: string; pageTextSha256: string }[] | null };
 
@@ -15,6 +15,7 @@ export function ResearchPanel({ projectId, italian }: { projectId: string; itali
   const [finding, setFinding] = useState('');
   const [url, setUrl] = useState('');
   const [evidence, setEvidence] = useState('');
+  const [provider, setProvider] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -27,15 +28,16 @@ export function ResearchPanel({ projectId, italian }: { projectId: string; itali
   }
   return <Card className="panel"><details><summary>{italian ? 'Ricerca e fonti' : 'Research and sources'} · {notes.length}</summary>
     {error && <p role="alert">{error}</p>}
-    <SourceDiscovery projectId={projectId} italian={italian} onSelect={s => { setUrl(s.url); setEvidence(s.evidence); }}/>
+    <SourceDiscovery projectId={projectId} italian={italian} onSelect={s => { setUrl(s.url); setEvidence(s.evidence); setProvider(s.provider ?? null); }}/>
     <form onSubmit={e => { e.preventDefault(); void perform(async () => {
-      await request('/projects/' + projectId + '/research', 'POST', { topic, finding, sources: [{ url, evidence }],
+      await request('/projects/' + projectId + '/research', 'POST', { topic, finding, sources: [{ url, evidence, ...(provider ? { provider } : {}) }],
         synthesize: !finding.trim() });
-      setTopic(''); setFinding(''); setUrl(''); setEvidence('');
+      setTopic(''); setFinding(''); setUrl(''); setEvidence(''); setProvider(null);
     }); }}>
       <label>{italian ? 'Tema' : 'Topic'}<Input required maxLength={200} value={topic} onChange={e => setTopic(e.target.value)}/></label>
-      <label>HTTPS URL<Input required type="url" value={url} onChange={e => setUrl(e.target.value)}/></label>
-      <label>{italian ? 'Evidenza dalla fonte' : 'Source evidence'}<Textarea required maxLength={4000} value={evidence} onChange={e => setEvidence(e.target.value)}/></label>
+      <label>HTTPS URL<Input required type="url" value={url} onChange={e => { setUrl(e.target.value); setProvider(null); }}/></label>
+      <label>{italian ? 'Evidenza dalla fonte' : 'Source evidence'}<Textarea required maxLength={4000} value={evidence} onChange={e => { setEvidence(e.target.value); setProvider(null); }}/></label>
+      {provider && <small>{italian ? 'Provider della ricerca' : 'Search provider'} · {provider}</small>}
       <label>{italian ? 'Conclusione, vuota per sintesi AI' : 'Finding, leave empty for AI synthesis'}<Textarea maxLength={12000} value={finding} onChange={e => setFinding(e.target.value)}/></label>
       <Button disabled={busy}>{italian ? 'Proponi ricerca' : 'Propose research'}</Button>
     </form>
@@ -43,6 +45,7 @@ export function ResearchPanel({ projectId, italian }: { projectId: string; itali
       <p>{n.value.finding}</p>{n.value.sources.map((s, index) => {
         const check = n.value.sourceChecks?.find(c => c.sourceIndex === index);
         return <div key={index}><p><a href={s.url} target="_blank" rel="noreferrer">{s.url}</a> · {s.evidence}</p>
+          {s.provider && <small>{italian ? 'Provider della ricerca' : 'Search provider'} · {s.provider}</small>}
           <p>{check ? (check.result === 'matched'
             ? italian ? 'Testo trovato nella pagina' : 'Text found in page'
             : italian ? 'Testo non trovato nell’estratto' : 'Text not found in retrieved excerpt')

@@ -16,8 +16,9 @@ test('projectManager research requires explicit public search and evidence appro
     else if (path === '/settings') body = { value: { language: 'en', integrations: [], routes: {}, roles: [] }, revision: 1 };
     else if (path.endsWith('/autopilot')) body = null;
     else if (path === '/projects/' + id + '/work') body = [run];
+    else if (path.endsWith('/research/search-providers')) body = ['brave', 'tavily'];
     else if (path.endsWith('/research/search')) {
-      searches++; expect(route.request().postDataJSON()).toEqual({ query: 'stock units' });
+      searches++; expect(route.request().postDataJSON()).toEqual({ query: 'stock units', providers: ['brave', 'tavily'] });
       body = [{ url: 'https://example.com/spec', evidence: 'Integer units' }];
     } else if (path.endsWith('/research/check-source')) {
       expect(route.request().postDataJSON()).toEqual({ url: 'https://example.com/spec', evidence: 'Integer units' });
@@ -78,4 +79,41 @@ test('Research findings show source checks and retain human approval', async ({ 
   await page.getByLabel('Decision reason').fill('Reviewed');
   await page.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Stock · approved')).toBeVisible();
+});
+
+test('Search discloses provider order and preserves selected source attribution', async ({ page }) => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const project = { value: { id, name: 'Inventory', brief: 'Track stock', suiteId: null, stage: 'Draft',
+    platforms: ['dotnet'], features: [], artifacts: [], red: null, green: null, review: null }, revision: 1 };
+  let searches = 0, saved = false;
+  await page.addInitScript(() => sessionStorage.setItem('factory-token', 'test-token'));
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname.replace('/api', '');
+    let body: unknown = [];
+    if (path === '/projects') body = [project];
+    else if (path === '/settings') body = { value: { language: 'en', integrations: [], routes: {}, roles: [] }, revision: 1 };
+    else if (path.endsWith('/research/search-providers')) body = ['brave', 'tavily'];
+    else if (path.endsWith('/research/search')) {
+      searches++; expect(route.request().postDataJSON()).toEqual({ query: 'stock units', providers: ['brave', 'tavily'] });
+      body = [{ url: 'https://example.com/spec', evidence: 'Integer units', provider: 'tavily' }];
+    } else if (path === '/projects/' + id + '/research' && route.request().method() === 'POST') {
+      saved = true;
+      expect(route.request().postDataJSON().sources).toEqual([{ url: 'https://example.com/spec', evidence: 'Integer units', provider: 'tavily' }]);
+    }
+    await route.fulfill({ json: body });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Inventory/ }).click();
+  await page.getByText('Research and sources', { exact: false }).first().click();
+  await expect(page.getByText('Provider order · brave → tavily')).toBeVisible();
+  expect(searches).toBe(0);
+  await page.getByLabel('Public query').fill('stock units');
+  await page.getByRole('button', { name: 'Send search' }).click();
+  await expect(page.getByText('https://example.com/spec · tavily')).toBeVisible();
+  await page.getByRole('button', { name: 'Use source' }).click();
+  const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Propose research' }) });
+  await form.getByLabel('Topic', { exact: true }).fill('Stock');
+  await form.getByLabel('Finding, leave empty for AI synthesis').fill('Use integers');
+  await form.getByRole('button', { name: 'Propose research' }).click();
+  await expect.poll(() => saved).toBe(true);
 });

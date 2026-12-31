@@ -65,7 +65,9 @@ builder.Services.AddScoped<ArtifactAnnotations>();
 builder.Services.AddScoped<Copilot>();
 builder.Services.AddScoped<McpGateway>();
 builder.Services.AddScoped<ResearchWorkspace>();
-builder.Services.AddScoped<IResearchSearch, BraveResearchSearch>();
+builder.Services.AddScoped<IResearchSearchProvider, BraveResearchSearch>();
+builder.Services.AddScoped<IResearchSearchProvider, TavilyResearchSearch>();
+builder.Services.AddScoped<IResearchSearch, ResearchSearchRouter>();
 builder.Services.AddSingleton<ResearchPagePolicy>();
 builder.Services.AddScoped<IResearchPageReader, ResearchPageReader>();
 builder.Services.AddHttpClient("research-page", c => c.Timeout = TimeSpan.FromSeconds(15)).RemoveAllLoggers()
@@ -303,7 +305,9 @@ api.MapPost("/editorial/{id:guid}/research/resolve", async (Guid id, ResolveRese
     return await e.ResolveResearch(id, r.Revision, r.Approve, r.Finding, r.Sources, r.Reason, ct, r.VerifySources);
 });
 api.MapPost("/projects/{id:guid}/research/search", (Guid id, ResearchSearchRequest r, ResearchWorkspace w, CancellationToken ct) =>
-    w.Discover(id, r.Query, ct));
+    w.DiscoverAuthorized(id, r.Query, r.Providers, ct));
+api.MapGet("/projects/{id:guid}/research/search-providers", (Guid id, ResearchWorkspace w, CancellationToken ct) =>
+    w.SearchProviders(id, ct));
 api.MapPost("/projects/{id:guid}/research/read-page", (Guid id, ResearchPageRequest r, ResearchWorkspace w, CancellationToken ct) =>
     w.ReadPage(id, r.Url, ct));
 api.MapPost("/projects/{id:guid}/research/check-source", (Guid id, ResearchSource r, ResearchWorkspace w, CancellationToken ct) =>
@@ -553,7 +557,7 @@ public sealed record ProjectWorkFork(long Revision, int Round, string? Candidate
 public sealed record DecisionRequest(string Topic, string Decision, string Reason);
 public sealed record GuidanceRequest(string Text, long Revision);
 
-public sealed record ResearchSearchRequest(string Query);
+public sealed record ResearchSearchRequest(string Query, string[]? Providers = null);
 public sealed record AiRetentionPreviewRequest(int Days);
 public sealed record AiRetentionPurgeRequest(int Days, AiHistorySelection[]? Selections, string? Confirmation);
 public sealed record ResearchPageRequest(string Url);

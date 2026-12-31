@@ -302,3 +302,10 @@ phrase to delete them. The operation is permanent and may remove checkpoint
 links. Back up records you need first. Active requests are protected.
 
 ![AI history retention](../images/ai-history-retention-en.png)
+
+## Search provider order
+
+The public source search shows the configured provider order before sending a
+query. A recoverable failure can send the same query to the next provider.
+Review the query for private information. Results show their search provider.
+The server must explicitly enable Tavily and its key for fallback.

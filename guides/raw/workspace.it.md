@@ -308,3 +308,10 @@ conferma. L’eliminazione è permanente e può rimuovere collegamenti dai
 checkpoint. Salva prima i record necessari. Le richieste attive sono protette.
 
 ![Conservazione cronologia AI](../images/ai-history-retention-it.png)
+
+## Ordine dei provider di ricerca
+
+La ricerca pubblica mostra l’ordine dei provider prima di inviare la query.
+Un errore recuperabile può inviare la stessa query al provider successivo.
+Controlla che la query non contenga dati riservati. I risultati indicano il
+provider. Il server deve abilitare esplicitamente Tavily con la sua chiave.

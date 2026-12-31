@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace Factory.Business;
 
-public sealed record ResearchSource(string Url, string Evidence);
+public sealed record ResearchSource(string Url, string Evidence, string? Provider = null);
 public sealed record ResearchSourceCheck(int SourceIndex, string Result, DateTimeOffset CheckedAt, string PageTextSha256);
 public sealed record ResearchNote(Guid Id, Guid ProjectId, string Topic, string Finding, ResearchSource[] Sources,
     string Status, string? Decision, DateTimeOffset CreatedAt, ResearchSourceCheck[]? SourceChecks = null);
@@ -13,6 +13,11 @@ public sealed record ResearchNote(Guid Id, Guid ProjectId, string Topic, string 
 public interface IResearchSearch
 {
     Task<ResearchSource[]> Search(string query, CancellationToken ct);
+}
+public interface IResearchSearchCatalog
+{
+    string[] Providers();
+    Task<ResearchSource[]> SearchAuthorized(string query, string[] providers, CancellationToken ct);
 }
 
 public sealed class ResearchWorkspace(IDocumentStore store, FactoryService factory, IAiRouter ai, IResearchSearch? search = null,
@@ -31,7 +36,24 @@ public sealed class ResearchWorkspace(IDocumentStore store, FactoryService facto
         if (string.IsNullOrWhiteSpace(query) || query.Length > 200 || query.Any(char.IsControl))
             throw new DomainException("Enter a public search query of at most 200 characters.");
         if (search is null) throw new DomainException("External search is not configured.");
+        if (search is IResearchSearchCatalog) throw new DomainException("Review the configured search providers before searching.");
         return await search.Search(query.Trim(), ct);
+    }
+
+    public async Task<string[]> SearchProviders(Guid projectId, CancellationToken ct)
+    {
+        await factory.Project(projectId, ct);
+        return search is IResearchSearchCatalog catalog ? catalog.Providers() : [];
+    }
+
+    public async Task<ResearchSource[]> DiscoverAuthorized(Guid projectId, string query, string[]? providers, CancellationToken ct)
+    {
+        await factory.Project(projectId, ct);
+        if (string.IsNullOrWhiteSpace(query) || query.Length > 200 || query.Any(char.IsControl))
+            throw new DomainException("Enter a public search query of at most 200 characters.");
+        if (search is not IResearchSearchCatalog catalog || providers is null)
+            throw new DomainException("Review the configured search providers before searching.");
+        return await catalog.SearchAuthorized(query.Trim(), providers, ct);
     }
 
     public async Task<Stored<ResearchNote>[]> List(Guid projectId, CancellationToken ct)
@@ -43,7 +65,8 @@ public sealed class ResearchWorkspace(IDocumentStore store, FactoryService facto
 
     private static bool ValidSource(ResearchSource? s) => s is not null &&
         s.Url is not null && s.Url.Length <= 1000 && Uri.TryCreate(s.Url, UriKind.Absolute, out var u) &&
-        u.Scheme == "https" && u.UserInfo.Length == 0 && !string.IsNullOrWhiteSpace(s.Evidence) && s.Evidence.Length <= 4000;
+        u.Scheme == "https" && u.UserInfo.Length == 0 && !string.IsNullOrWhiteSpace(s.Evidence) && s.Evidence.Length <= 4000 &&
+        s.Provider is null or "brave" or "tavily";
 
     public async Task<Stored<ResearchNote>> Create(Guid projectId, string topic, string finding, ResearchSource[] sources, CancellationToken ct,
         ResearchSourceCheck[]? checks = null)

@@ -38,11 +38,11 @@ remain untrusted.
 A profile can assign up to six consultants and allow up to three research
 requests. Consultants independently advise the lead and project manager.
 A research request pauses the run for human review. Review the public query
-before sending it to the optional Brave Search integration, or enter a source
+before sending it to the configured search providers, or enter a source
 manually. Record a finding and approve it with a reason, or decline the request.
 Search snippets require human verification. Resume Autopilot after resolution.
-Set `Research:BraveToken` on the API, or `FACTORY_BRAVE_SEARCH_KEY` for
-Compose and Kubernetes. The key stays on the server.
+Configure server-side keys and the explicit provider order as described in
+[research search providers](research-providers.md). Keys stay on the server.
 
 ## Versions and merges
 
