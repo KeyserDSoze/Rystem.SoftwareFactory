@@ -34,6 +34,11 @@ public sealed class SpecialistResearchTests
             return Task.FromResult(new[] { new ResearchSource("https://example.com/spec", "Stock uses integer units.") });
         }
     }
+    private sealed class FakePage : IResearchPageReader
+    {
+        public Task<ResearchSource> Read(string url, CancellationToken ct) =>
+            Task.FromResult(new ResearchSource(url, "Stock uses integer units. Specification."));
+    }
     private sealed class Handler : HttpMessageHandler
     {
         public string? Body;
@@ -93,7 +98,7 @@ public sealed class SpecialistResearchTests
             ProjectTeamProfiles = [new("design", "functional-analyst", ["reviewer", "functional-analyst"], "reviewer",
                 ConsultantRoleIds: ["test-engineer"], MaxResearchRequests: 1)] };
         await factory.SaveSettings(settings, 0, default);
-        var workspace = new ResearchWorkspace(store, factory, ai, new FakeSearch());
+        var workspace = new ResearchWorkspace(store, factory, ai, new FakeSearch(), new FakePage());
         var engine = new ProjectWorkflow(store, factory, ai, workspace);
         var project = await factory.Create("Inventory", "Track stock", null, ["dotnet"], default);
         var run = await engine.Start(project.Value.Id, project.Revision, "design", null, default);
@@ -105,14 +110,18 @@ public sealed class SpecialistResearchTests
         await Assert.ThrowsAsync<DomainException>(() => engine.Step(run.Value.Id, run.Revision, default));
         await Assert.ThrowsAsync<DomainException>(() => engine.ResolveResearch(run.Value.Id, run.Revision, true,
             "Finding", [new("http://example.com", "Evidence")], "Reviewed", default));
+        await Assert.ThrowsAsync<DomainException>(() => engine.ResolveResearch(run.Value.Id, run.Revision, true,
+            "Finding", [new("https://example.com/spec", "Unmatched claim")], "Reviewed", default, true));
+        Assert.Empty(await workspace.List(project.Value.Id, default));
         run = await engine.ResolveResearch(run.Value.Id, run.Revision, true, "Stock uses integer units.",
-            [new("https://example.com/spec", "Stock uses integer units.")], "Reviewed source", default);
+            [new("https://example.com/spec", "Stock uses integer units.")], "Reviewed source", default, true);
         Assert.Equal("decide", run.Value.Phase);
         Assert.Equal("approved", Assert.Single(run.Value.Research!).Outcome);
         run = await engine.Step(run.Value.Id, run.Revision, default);
         Assert.Equal("awaiting-approval", run.Value.Phase);
         Assert.Contains("Stock uses integer units.", ai.Inputs[^1]);
-        Assert.Single(await workspace.List(project.Value.Id, default), n => n.Value.Status == "approved");
+        var note = Assert.Single(await workspace.List(project.Value.Id, default), n => n.Value.Status == "approved");
+        Assert.Equal("matched", Assert.Single(note.Value.SourceChecks!).Result);
     }
 
     [Fact]

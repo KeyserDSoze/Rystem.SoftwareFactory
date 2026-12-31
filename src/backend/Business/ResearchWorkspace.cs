@@ -1,10 +1,14 @@
 using Factory.Domains;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Factory.Business;
 
 public sealed record ResearchSource(string Url, string Evidence);
+public sealed record ResearchSourceCheck(int SourceIndex, string Result, DateTimeOffset CheckedAt, string PageTextSha256);
 public sealed record ResearchNote(Guid Id, Guid ProjectId, string Topic, string Finding, ResearchSource[] Sources,
-    string Status, string? Decision, DateTimeOffset CreatedAt);
+    string Status, string? Decision, DateTimeOffset CreatedAt, ResearchSourceCheck[]? SourceChecks = null);
 
 public interface IResearchSearch
 {
@@ -37,15 +41,18 @@ public sealed class ResearchWorkspace(IDocumentStore store, FactoryService facto
             .OrderByDescending(n => n.Value.CreatedAt).ToArray();
     }
 
-    public async Task<Stored<ResearchNote>> Create(Guid projectId, string topic, string finding, ResearchSource[] sources, CancellationToken ct)
+    private static bool ValidSource(ResearchSource? s) => s is not null &&
+        s.Url is not null && s.Url.Length <= 1000 && Uri.TryCreate(s.Url, UriKind.Absolute, out var u) &&
+        u.Scheme == "https" && u.UserInfo.Length == 0 && !string.IsNullOrWhiteSpace(s.Evidence) && s.Evidence.Length <= 4000;
+
+    public async Task<Stored<ResearchNote>> Create(Guid projectId, string topic, string finding, ResearchSource[] sources, CancellationToken ct,
+        ResearchSourceCheck[]? checks = null)
     {
         await factory.Project(projectId, ct);
         if (string.IsNullOrWhiteSpace(topic) || topic.Length > 200 || string.IsNullOrWhiteSpace(finding) || finding.Length > 12000 ||
-            sources is null || sources.Length is < 1 or > 12 || sources.Any(s => s is null ||
-                s.Url is null || s.Url.Length > 1000 || !Uri.TryCreate(s.Url, UriKind.Absolute, out var u) || u.Scheme != "https" || u.UserInfo.Length != 0 ||
-                string.IsNullOrWhiteSpace(s.Evidence) || s.Evidence.Length > 4000))
+            sources is null || sources.Length is < 1 or > 12 || sources.Any(s => !ValidSource(s)))
             throw new DomainException("Provide a bounded finding and HTTPS sources with evidence.");
-        var note = new ResearchNote(Guid.NewGuid(), projectId, topic.Trim(), finding.Trim(), sources, "pending", null, DateTimeOffset.UtcNow);
+        var note = new ResearchNote(Guid.NewGuid(), projectId, topic.Trim(), finding.Trim(), sources, "pending", null, DateTimeOffset.UtcNow, checks);
         return new(note, await store.Save("research", note.Id.ToString(), note, 0, ct));
     }
 
@@ -59,13 +66,40 @@ public sealed class ResearchWorkspace(IDocumentStore store, FactoryService facto
         return new(note, await store.Save("research", id.ToString(), note, revision, ct));
     }
 
+    public async Task<Stored<ResearchNote>> VerifySource(Guid id, long revision, int sourceIndex, CancellationToken ct)
+    {
+        var item = await store.Get<ResearchNote>("research", id.ToString(), ct) ?? throw new KeyNotFoundException();
+        if (item.Revision != revision) throw new ConcurrencyException();
+        var note = item.Value;
+        if (note.Status != "pending" || sourceIndex < 0 || sourceIndex >= note.Sources.Length)
+            throw new DomainException("Select a source in a pending finding.");
+        var check = await CheckSource(note.ProjectId, note.Sources[sourceIndex], sourceIndex, ct);
+        var next = note with { SourceChecks = [.. (note.SourceChecks ?? []).Where(c => c.SourceIndex != sourceIndex), check] };
+        return new(next, await store.Save("research", id.ToString(), next, revision, ct));
+    }
+
+    public async Task<ResearchSourceCheck> CheckSource(Guid projectId, ResearchSource source, int sourceIndex, CancellationToken ct)
+    {
+        await factory.Project(projectId, ct);
+        if (!ValidSource(source) || sourceIndex < 0 || sourceIndex >= 12) throw new DomainException("Provide a valid HTTPS source and evidence.");
+        if (pageReader is null) throw new DomainException("Research page reading is not configured.");
+        // The configured reader enforces the same host, address and size limits as ReadPage.
+        var page = await pageReader.Read(source.Url, ct);
+        static string Normalize(string text) => Regex.Replace(text, @"\s+", " ", RegexOptions.CultureInvariant,
+            TimeSpan.FromSeconds(1)).Trim();
+        var evidence = Normalize(source.Evidence);
+        var text = Normalize(page.Evidence);
+        var result = evidence.Length > 0 && text.Contains(evidence, StringComparison.Ordinal) ? "matched" : "not-found";
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(page.Evidence))).ToLowerInvariant();
+        return new ResearchSourceCheck(sourceIndex, result, DateTimeOffset.UtcNow, hash);
+    }
+
     public async Task<Stored<ResearchNote>> Synthesize(Guid projectId, string topic, ResearchSource[] sources, CancellationToken ct)
     {
         // Validate evidence before sending it to the configured model.
         await factory.Project(projectId, ct);
         if (string.IsNullOrWhiteSpace(topic) || topic.Length > 200 || sources is null || sources.Length is < 1 or > 12 ||
-            sources.Any(s => s is null || s.Url is null || s.Url.Length > 1000 || !Uri.TryCreate(s.Url, UriKind.Absolute, out var u) || u.Scheme != "https" ||
-                u.UserInfo.Length != 0 || string.IsNullOrWhiteSpace(s.Evidence) || s.Evidence.Length > 4000))
+            sources.Any(s => !ValidSource(s)))
             throw new DomainException("Provide HTTPS sources and bounded evidence.");
         var settings = (await factory.Settings(ct)).Value;
         var input = System.Text.Json.JsonSerializer.Serialize(new { topic, sources });

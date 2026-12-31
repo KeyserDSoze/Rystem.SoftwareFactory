@@ -32,3 +32,19 @@ redirects or browser rendering are unsupported.
 
 - [OWASP SSRF prevention](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
 - [.NET HTTP connection callbacks and TLS](https://learn.microsoft.com/en-us/dotnet/core/extensions/httpclient-sni)
+
+## Checking evidence
+
+In Research and sources, select Check source text on a pending finding.
+The server reads the allowed page and compares the evidence with the first
+4,000 characters of extracted text, ignoring whitespace differences. Matching
+is case sensitive. The result, time and excerpt hash are saved with the
+finding. A missing match can mean the text is outside the excerpt.
+
+For a project manager request, check the selected evidence before approval.
+A match is checked again on approval and recorded with the finding. If the
+second check fails, the request remains pending. Without a check, the user
+can approve independently reviewed evidence with a reason.
+
+A text match does not establish accuracy or source authority. Checking sends
+the URL to its host under the same restrictions as Read page.

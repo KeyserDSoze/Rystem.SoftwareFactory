@@ -22,6 +22,7 @@ for (const language of ['en', 'it']) {
       else if (path.endsWith('/autopilot')) body = null;
       else if (path === '/projects/' + id + '/work') body = [run];
       else if (path.endsWith('/research/search')) body = [{ url: 'https://example.com/spec', evidence: 'Stock uses integer units.' }];
+      else if (path.endsWith('/research/check-source')) body = { result: 'matched' };
       await route.fulfill({ json: body });
     });
     await page.goto('/');
@@ -30,6 +31,8 @@ for (const language of ['en', 'it']) {
     await expect(card).toBeVisible();
     await card.getByRole('button', { name: language === 'en' ? 'Send search' : 'Invia ricerca' }).click();
     await card.getByRole('button', { name: language === 'en' ? 'Use source' : 'Usa fonte' }).click();
+    await card.getByRole('button', { name: language === 'en' ? 'Check source text' : 'Verifica testo fonte' }).click();
+    await expect(card.getByText(language === 'en' ? 'Text found. It will be checked again on approval.' : 'Testo trovato. Sarà ricontrollato all’approvazione.')).toBeVisible();
     await card.screenshot({ path: resolve(dir, 'research-' + language + '.png') });
   });
 }

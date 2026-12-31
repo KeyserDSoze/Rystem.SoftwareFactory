@@ -127,6 +127,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
   const stopRequested = useRef(false);
   const stepController = useRef<AbortController | null>(null);
   const [researchSource, setResearchSource] = useState<Source | null>(null);
+  const [researchCheck, setResearchCheck] = useState<{ key: string; result: string } | null>(null);
   const [researchFinding, setResearchFinding] = useState('');
   const [researchReason, setResearchReason] = useState('');
   const [ideaSelection, setIdeaSelection] = useState<number[] | null>(null);
@@ -176,7 +177,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
     return () => { active = false; };
   }, [run?.value.id, run?.value.calls, run?.value.budget?.maxCostUsd]);
   useEffect(() => { setIdeaSelection(null); }, [run?.value.id]);
-  useEffect(() => { setResearchSource(null); setResearchFinding(''); setResearchReason(''); }, [run?.value.id]);
+  useEffect(() => { setResearchSource(null); setResearchCheck(null); setResearchFinding(''); setResearchReason(''); }, [run?.value.id]);
   const perform = async (action: () => Promise<void>) => {
     setBusy(true); setError('');
     try { await action(); } catch (e) { setError(e instanceof Error ? e.message : 'Request failed'); }
@@ -250,9 +251,10 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
     void perform(async () => {
       await request('/work/' + run.value.id + '/research/resolve', 'POST', {
         revision: run.revision, approve, finding: approve ? researchFinding : null,
-        sources: approve && researchSource ? [researchSource] : [], reason: researchReason
+        sources: approve && researchSource ? [researchSource] : [], reason: researchReason,
+        verifySources: approve && researchCheck?.key === JSON.stringify(researchSource) && researchCheck.result === 'matched'
       });
-      setResearchSource(null); setResearchFinding(''); setResearchReason(''); await reload();
+      setResearchSource(null); setResearchCheck(null); setResearchFinding(''); setResearchReason(''); await reload();
     });
   };
   const pretty = (s: string) => { try { return JSON.stringify(JSON.parse(s), null, 2); } catch { return s; } };
@@ -325,6 +327,16 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
           setResearchSource({ url: e.target.value, evidence: researchSource?.evidence ?? '' })}/></label>
         <label>{tr('Source evidence', 'Evidenza della fonte')}<Textarea value={researchSource?.evidence ?? ''} onChange={e =>
           setResearchSource({ url: researchSource?.url ?? '', evidence: e.target.value })}/></label>
+        <Button type="button" variant="secondary" disabled={busy || !researchSource?.url.startsWith('https://') || !researchSource.evidence.trim()}
+          onClick={() => void perform(async () => {
+            if (!researchSource) return;
+            setResearchCheck(null);
+            const result = await request<{ result: string }>(base + '/research/check-source', 'POST', researchSource);
+            setResearchCheck({ key: JSON.stringify(researchSource), result: result.result });
+          })}>{tr('Check source text', 'Verifica testo fonte')}</Button>
+        {researchCheck?.key === JSON.stringify(researchSource) && <p>{researchCheck.result === 'matched'
+          ? tr('Text found. It will be checked again on approval.', 'Testo trovato. Sarà ricontrollato all’approvazione.')
+          : tr('Text not found in the retrieved excerpt. Review the source before deciding.', 'Testo non trovato nell’estratto. Valuta la fonte prima di decidere.')}</p>}
         <label>{tr('Finding to approve', 'Conclusione da approvare')}<Textarea maxLength={12000} value={researchFinding}
           onChange={e => setResearchFinding(e.target.value)}/></label>
         <label>{tr('Decision reason', 'Motivo della decisione')}<Input maxLength={2000} value={researchReason}

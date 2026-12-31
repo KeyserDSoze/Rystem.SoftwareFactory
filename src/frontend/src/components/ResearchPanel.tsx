@@ -6,7 +6,8 @@ import { Card } from './ui/card';
 import { Input, Textarea } from './ui/input';
 
 type Note = { id: string; topic: string; finding: string; sources: { url: string; evidence: string }[];
-  status: string; decision: string | null };
+  status: string; decision: string | null;
+  sourceChecks?: { sourceIndex: number; result: 'matched' | 'not-found'; checkedAt: string; pageTextSha256: string }[] | null };
 
 export function ResearchPanel({ projectId, italian }: { projectId: string; italian: boolean }) {
   const [notes, setNotes] = useState<Stored<Note>[]>([]);
@@ -39,7 +40,22 @@ export function ResearchPanel({ projectId, italian }: { projectId: string; itali
       <Button disabled={busy}>{italian ? 'Proponi ricerca' : 'Propose research'}</Button>
     </form>
     {notes.map(n => <div className="job" key={n.value.id}><strong>{n.value.topic}</strong> · {n.value.status}
-      <p>{n.value.finding}</p>{n.value.sources.map(s => <p key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.url}</a> · {s.evidence}</p>)}
+      <p>{n.value.finding}</p>{n.value.sources.map((s, index) => {
+        const check = n.value.sourceChecks?.find(c => c.sourceIndex === index);
+        return <div key={index}><p><a href={s.url} target="_blank" rel="noreferrer">{s.url}</a> · {s.evidence}</p>
+          <p>{check ? (check.result === 'matched'
+            ? italian ? 'Testo trovato nella pagina' : 'Text found in page'
+            : italian ? 'Testo non trovato nell’estratto' : 'Text not found in retrieved excerpt')
+            : italian ? 'Fonte non verificata' : 'Source not checked'}
+            {check && ' · ' + new Date(check.checkedAt).toLocaleString()}</p>
+          {n.value.status === 'pending' && <Button type="button" variant="secondary" disabled={busy}
+            onClick={() => void perform(async () => {
+              await request('/research/' + n.value.id + '/verify-source', 'POST', { revision: n.revision, sourceIndex: index });
+            })}>{italian ? 'Verifica testo fonte' : 'Check source text'}</Button>}
+        </div>;
+      })}
+      {n.value.status === 'pending' && <p>{italian ? 'Il confronto verifica la presenza del testo nell’estratto. Valuta comunque l’attendibilità della fonte.' :
+        'The check compares text in the retrieved excerpt. Assess the source’s reliability separately.'}</p>}
       {n.value.decision && <p>{n.value.decision}</p>}
       {n.value.status === 'pending' && <><label>{italian ? 'Motivo della decisione' : 'Decision reason'}<Input value={reason} onChange={e => setReason(e.target.value)}/></label>
         {[true, false].map(approve => <Button key={String(approve)} variant="secondary" disabled={busy || !reason.trim()} onClick={() => void perform(async () => {

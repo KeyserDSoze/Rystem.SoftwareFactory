@@ -262,7 +262,7 @@ api.MapPost("/work/{id:guid}/research/resolve", async (Guid id, ResolveResearchR
     var run = await e.Get(id, ct);
     if ((await p.Get(run.Value.ProjectId, ct))?.Value.Status == "running")
         throw new DomainException("Pause autopilot before resolving research.");
-    return await e.ResolveResearch(id, r.Revision, r.Approve, r.Finding, r.Sources, r.Reason, ct);
+    return await e.ResolveResearch(id, r.Revision, r.Approve, r.Finding, r.Sources, r.Reason, ct, r.VerifySources);
 });
 // Compatibility routes for existing clients.
 api.MapGet("/projects/{id:guid}/editorial", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Runs(id, ct));
@@ -292,17 +292,21 @@ api.MapPost("/editorial/{id:guid}/research/resolve", async (Guid id, ResolveRese
     var run = await e.Get(id, ct);
     if ((await p.Get(run.Value.ProjectId, ct))?.Value.Status == "running")
         throw new DomainException("Pause autopilot before resolving research.");
-    return await e.ResolveResearch(id, r.Revision, r.Approve, r.Finding, r.Sources, r.Reason, ct);
+    return await e.ResolveResearch(id, r.Revision, r.Approve, r.Finding, r.Sources, r.Reason, ct, r.VerifySources);
 });
 api.MapPost("/projects/{id:guid}/research/search", (Guid id, ResearchSearchRequest r, ResearchWorkspace w, CancellationToken ct) =>
     w.Discover(id, r.Query, ct));
 api.MapPost("/projects/{id:guid}/research/read-page", (Guid id, ResearchPageRequest r, ResearchWorkspace w, CancellationToken ct) =>
     w.ReadPage(id, r.Url, ct));
+api.MapPost("/projects/{id:guid}/research/check-source", (Guid id, ResearchSource r, ResearchWorkspace w, CancellationToken ct) =>
+    w.CheckSource(id, r, 0, ct));
 api.MapGet("/projects/{id:guid}/research", (Guid id, ResearchWorkspace r, CancellationToken ct) => r.List(id, ct));
 api.MapPost("/projects/{id:guid}/research", (Guid id, ResearchCreate r, ResearchWorkspace w, CancellationToken ct) =>
     r.Synthesize ? w.Synthesize(id, r.Topic, r.Sources, ct) : w.Create(id, r.Topic, r.Finding, r.Sources, ct));
 api.MapPost("/research/{id:guid}/decide", (Guid id, ResearchDecision r, ResearchWorkspace w, CancellationToken ct) =>
     w.Decide(id, r.Revision, r.Approve, r.Reason, ct));
+api.MapPost("/research/{id:guid}/verify-source", (Guid id, ResearchSourceVerification r, ResearchWorkspace w, CancellationToken ct) =>
+    w.VerifySource(id, r.Revision, r.SourceIndex, ct));
 api.MapGet("/projects/{id:guid}/decisions", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Memory(id, ct));
 api.MapPost("/projects/{id:guid}/decisions", (Guid id, DecisionRequest r, ProjectWorkflow e, CancellationToken ct) =>
     e.Remember(id, r.Topic, r.Decision, r.Reason, ct));
@@ -514,6 +518,7 @@ public sealed record MergePreviewRequest(Guid SourceId, long SourceRevision);
 public sealed record MergeApplyRequest(long Revision, Guid SourceId, long SourceRevision, MergeResolution[] Resolutions);
 public sealed record ResearchCreate(string Topic, string Finding, ResearchSource[] Sources, bool Synthesize = false);
 public sealed record ResearchDecision(long Revision, bool Approve, string Reason);
+public sealed record ResearchSourceVerification(long Revision, int SourceIndex);
 public sealed record RepositoryImport(string Name, string Brief, Guid? SuiteId, string[]? Platforms, string Repository, string Branch);
 public sealed record RepositoryPublish(long Revision, string Branch, bool PullRequest);
 public sealed record WorkerCreate(string Name, string[] Capabilities);
@@ -538,7 +543,7 @@ public sealed record GuidanceRequest(string Text, long Revision);
 
 public sealed record ResearchSearchRequest(string Query);
 public sealed record ResearchPageRequest(string Url);
-public sealed record ResolveResearchRequest(long Revision, bool Approve, string? Finding, ResearchSource[]? Sources, string Reason);
+public sealed record ResolveResearchRequest(long Revision, bool Approve, string? Finding, ResearchSource[]? Sources, string Reason, bool VerifySources = false);
 
 public sealed record DesignMergeRequest(long Revision, Guid SourceId, long SourceRevision, DesignResolution[] Resolutions, string? OrderChoice, string? PlatformChoice = null);
 

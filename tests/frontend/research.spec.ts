@@ -19,9 +19,12 @@ test('projectManager research requires explicit public search and evidence appro
     else if (path.endsWith('/research/search')) {
       searches++; expect(route.request().postDataJSON()).toEqual({ query: 'stock units' });
       body = [{ url: 'https://example.com/spec', evidence: 'Integer units' }];
+    } else if (path.endsWith('/research/check-source')) {
+      expect(route.request().postDataJSON()).toEqual({ url: 'https://example.com/spec', evidence: 'Integer units' });
+      body = { result: 'matched' };
     } else if (path === '/work/run/research/resolve') {
       approvals++; expect(route.request().postDataJSON()).toMatchObject({ revision: 4, approve: true,
-        finding: 'Use integers', sources: [{ url: 'https://example.com/spec', evidence: 'Integer units' }], reason: 'Checked' });
+        finding: 'Use integers', sources: [{ url: 'https://example.com/spec', evidence: 'Integer units' }], reason: 'Checked', verifySources: true });
       run = { ...run, revision: 5, value: { ...run.value, phase: 'decide' } }; body = run;
     }
     await route.fulfill({ json: body });
@@ -33,9 +36,46 @@ test('projectManager research requires explicit public search and evidence appro
   expect(searches).toBe(0);
   await panel.getByRole('button', { name: 'Send search' }).click();
   await panel.getByRole('button', { name: 'Use source' }).click();
+  await panel.getByRole('button', { name: 'Check source text' }).click();
+  await expect(panel.getByText('Text found. It will be checked again on approval.')).toBeVisible();
   await panel.getByLabel('Finding to approve').fill('Use integers');
   await panel.getByLabel('Decision reason').fill('Checked');
   await panel.getByRole('button', { name: 'Approve evidence and continue' }).click();
   await expect.poll(() => approvals).toBe(1);
   expect(searches).toBe(1);
+});
+
+test('Research findings show source checks and retain human approval', async ({ page }) => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const project = { value: { id, name: 'Inventory', brief: 'Track stock', suiteId: null, stage: 'Draft',
+    platforms: ['dotnet'], features: [], artifacts: [], red: null, green: null, review: null }, revision: 1 };
+  let note = { id: 'note', topic: 'Stock', finding: 'Use integers', status: 'pending', decision: null,
+    sources: [{ url: 'https://example.com/spec', evidence: 'Integer units' }],
+    sourceChecks: [] as { sourceIndex: number; result: string; checkedAt: string; pageTextSha256: string }[] };
+  let revision = 1;
+  await page.addInitScript(() => sessionStorage.setItem('factory-token', 'test-token'));
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname.replace('/api', '');
+    let body: unknown = [];
+    if (path === '/projects') body = [project];
+    else if (path === '/settings') body = { value: { language: 'en', integrations: [], routes: {}, roles: [] }, revision: 1 };
+    else if (path === '/projects/' + id + '/research') body = [{ value: note, revision }];
+    else if (path === '/research/note/verify-source') {
+      expect(route.request().postDataJSON()).toEqual({ revision: 1, sourceIndex: 0 });
+      note = { ...note, sourceChecks: [{ sourceIndex: 0, result: 'matched', checkedAt: '2026-01-01T10:00:00Z', pageTextSha256: 'hash' }] };
+      revision = 2; body = { value: note, revision };
+    } else if (path === '/research/note/decide') {
+      expect(route.request().postDataJSON()).toEqual({ revision: 2, approve: true, reason: 'Reviewed' });
+      note = { ...note, status: 'approved' }; revision = 3; body = { value: note, revision };
+    }
+    await route.fulfill({ json: body });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Inventory/ }).click();
+  await page.getByText('Research and sources', { exact: false }).first().click();
+  await page.getByRole('button', { name: 'Check source text' }).click();
+  await expect(page.getByText('Text found in page', { exact: false })).toBeVisible();
+  await page.getByLabel('Decision reason').fill('Reviewed');
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(page.getByText('Stock · approved')).toBeVisible();
 });

@@ -107,7 +107,7 @@ decline the request. Resume Autopilot after resolving the request.
 ![Project manager research request](../images/research-en.png)
 
 Public search requires an optional server-side Brave Search key. Sources
-can also be entered manually. Search snippets require human verification.
+can also be entered manually. Check source text to compare a snippet with the allowed page excerpt. Review the source’s reliability before approval. A matched project manager check is repeated on approval.
 
 ## Acceptance teams and budgets
 

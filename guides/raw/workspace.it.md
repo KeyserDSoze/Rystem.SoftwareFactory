@@ -108,7 +108,7 @@ motivo, oppure rifiuta la richiesta. Poi riprendi l'autopilot.
 ![Richiesta di ricerca del capo progetto](../images/research-it.png)
 
 La ricerca pubblica richiede una chiave Brave Search opzionale sul server.
-Puoi inserire fonti manualmente. Verifica gli estratti prima di approvarli.
+Puoi inserire fonti manualmente. Verifica testo fonte confronta l’estratto con la pagina consentita. Valuta l’attendibilità prima di approvare. Il controllo riuscito per il capo progetto viene ripetuto all’approvazione.
 
 ## Squadre di accettazione e budget
 

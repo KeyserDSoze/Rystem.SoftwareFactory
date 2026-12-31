@@ -627,7 +627,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
     }
 
     public async Task<Stored<ProjectWorkRun>> ResolveResearch(Guid id, long revision, bool approve,
-        string? finding, ResearchSource[]? sources, string reason, CancellationToken ct)
+        string? finding, ResearchSource[]? sources, string reason, CancellationToken ct, bool verifySources = false)
     {
         var lease = await Acquire(id, ct);
         try
@@ -642,8 +642,20 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             if (approve)
             {
                 if (researchWorkspace is null) throw new DomainException("Research workspace is unavailable.");
+                ResearchSourceCheck[]? checks = null;
+                if (verifySources)
+                {
+                    if (sources is null || sources.Length is < 1 or > 12) throw new DomainException("Provide sources to verify.");
+                    checks = new ResearchSourceCheck[sources.Length];
+                    for (int i = 0; i < sources.Length; i++)
+                    {
+                        checks[i] = await researchWorkspace.CheckSource(r.ProjectId, sources[i], i, ct);
+                        if (checks[i].Result != "matched") throw new DomainException("Evidence was not found in the retrieved excerpt. Review the source.");
+                    }
+                    if ((await factory.Project(r.ProjectId, ct)).Revision != r.BaseRevision) throw new ConcurrencyException();
+                }
                 var note = await researchWorkspace.Create(r.ProjectId, exchanges[^1].Request.Query,
-                    finding ?? "", sources ?? [], ct);
+                    finding ?? "", sources ?? [], ct, checks);
                 await researchWorkspace.Decide(note.Value.Id, note.Revision, true, reason, ct);
                 noteId = note.Value.Id;
             }
