@@ -172,3 +172,7 @@ All’avvio dell’Autopilot seleziona Scelte utente → Prima di applicare. Se 
 Scegli A ogni ciclo per valutare le alternative dopo ogni decisione del capo progetto. Una risposta diversa richiede una nuova proposta.
 
 ![User choices / Scelte utente](../images/round-choices-it.png)
+
+Nell’area della squadra apri Guida permanente del progetto per salvare le preferenze delle nuove sessioni. Le sessioni esistenti conservano la guida iniziale. Non inserire segreti.
+
+![Project guidance / Guida del progetto](../images/project-guidance-it.png)

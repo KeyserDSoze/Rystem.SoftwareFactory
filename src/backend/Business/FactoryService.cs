@@ -86,14 +86,14 @@ public sealed class FactoryService(IDocumentStore store, IAiRouter ai, ISettings
     private sealed record FeatureResponse(Feature[] Features);
     private sealed record ArtifactResponse(Artifact[] Artifacts);
 
-    private static string Context(SoftwareProject project, string? failure = null)
+    private static string Context(SoftwareProject project, string? failure = null, string? guidance = null)
     {
         var relevant = project.Artifacts.Where(a =>
             a.Path.StartsWith("src/", StringComparison.Ordinal) || a.Path.StartsWith("tests/", StringComparison.Ordinal) ||
             a.Path.StartsWith("specs/", StringComparison.Ordinal) || a.Path is "AGENTS.md" or "docs/test-flows.md" or "platforms.json")
             .Where(a => !a.Path.EndsWith("/README.md", StringComparison.Ordinal)).ToArray();
         return JsonSerializer.Serialize(new { project.Name, project.Brief, project.Platforms, project.Features,
-            artifacts = relevant, project.Red, project.Green, failure }, Json);
+            artifacts = relevant, project.Red, project.Green, failure, standingGuidance = guidance }, Json);
     }
 
     private Task<string> Ask(FactorySettings settings, string task, string instruction, string input,
@@ -106,7 +106,8 @@ public sealed class FactoryService(IDocumentStore store, IAiRouter ai, ISettings
         if (current.Revision != revision) throw new ConcurrencyException();
         var p = current.Value;
         var settings = (await Settings(ct)).Value;
-        string context = Context(p);
+        var guidance = await store.Get<ProjectGuidance>("project-guidance", id.ToString(), ct);
+        string context = Context(p, guidance: guidance?.Value.Text);
         SoftwareProject next;
         switch (p.Stage)
         {
@@ -159,7 +160,8 @@ public sealed class FactoryService(IDocumentStore store, IAiRouter ai, ISettings
         var settings = (await Settings(ct)).Value;
         var prefix = p.Stage == ProjectStage.TestsReady ? "tests/" : "src/";
         var task = p.Stage == ProjectStage.TestsReady ? "test-design" : "implementation";
-        var context = Context(p, failure.Summary);
+        var guidance = await store.Get<ProjectGuidance>("project-guidance", id.ToString(), ct);
+        var context = Context(p, failure.Summary, guidance?.Value.Text);
         var answer = await Ask(settings, task,
             "Correct the relevant files based on the verification report. Return only JSON " +
             "{\"artifacts\":[{\"path\":\"REPLACE_PATH\",\"content\":\"complete file content\"}]}. " +

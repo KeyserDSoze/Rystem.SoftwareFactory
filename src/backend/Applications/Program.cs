@@ -303,6 +303,9 @@ api.MapPost("/research/{id:guid}/decide", (Guid id, ResearchDecision r, Research
 api.MapGet("/projects/{id:guid}/decisions", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Memory(id, ct));
 api.MapPost("/projects/{id:guid}/decisions", (Guid id, DecisionRequest r, ProjectWorkflow e, CancellationToken ct) =>
     e.Remember(id, r.Topic, r.Decision, r.Reason, ct));
+api.MapGet("/projects/{id:guid}/guidance", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Guidance(id, ct));
+api.MapPut("/projects/{id:guid}/guidance", (Guid id, GuidanceRequest r, ProjectWorkflow e, CancellationToken ct) =>
+    e.SaveGuidance(id, r.Text, r.Revision, ct));
 api.MapGet("/projects/{id:guid}/context", (Guid id, string? query, string? featureId, ProjectWorkflow e, CancellationToken ct) =>
     e.Context(id, query, featureId, ct));
 api.MapGet("/projects/{id:guid}/search", (Guid id, string query, ProjectWorkflow e, CancellationToken ct) => e.Search(id, query, ct));
@@ -490,6 +493,7 @@ public sealed record ProjectWorkStart(long Revision, string Kind, string? Featur
 public sealed record ProjectChoicesRequest(long Revision, ProjectChoiceSelection[] Selections);
 public sealed record ProjectWorkFork(long Revision, int Round, string? Candidate);
 public sealed record DecisionRequest(string Topic, string Decision, string Reason);
+public sealed record GuidanceRequest(string Text, long Revision);
 
 public sealed record ResearchSearchRequest(string Query);
 public sealed record ResearchPageRequest(string Url);

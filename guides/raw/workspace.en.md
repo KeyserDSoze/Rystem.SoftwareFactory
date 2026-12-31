@@ -170,3 +170,7 @@ Enable User choices → Before applying when starting Autopilot. If the project 
 Choose Each review round to review material choices after each manager decision. A different answer requests a new candidate.
 
 ![User choices / Scelte utente](../images/round-choices-en.png)
+
+In the project team workspace, open Standing project guidance to save preferences for new sessions. Existing sessions keep their original guidance. Do not include secrets.
+
+![Project guidance / Guida del progetto](../images/project-guidance-en.png)

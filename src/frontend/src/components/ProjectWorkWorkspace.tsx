@@ -3,6 +3,7 @@ import { request, type Decision, type ProjectWorkKind, type ProjectTeamProfile, 
 import { Button } from './ui/button';
 import { SourceDiscovery, type Source } from './SourceDiscovery';
 import { ProjectTeamSelector } from './ProjectTeamSelector';
+import { ProjectGuidanceEditor } from './ProjectGuidanceEditor';
 import { Input, Textarea } from './ui/input';
 
 const kinds: ProjectWorkKind[] = ['design', 'scaffold', 'tests', 'code', 'review'];
@@ -216,6 +217,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
     <h2>{tr('Project team workspace', 'Area squadra di progetto')}</h2>
     <p>{tr('Create, review and decide on a deliverable. Apply only after inspecting the candidate.', 'Crea, valuta e decidi sul risultato. Applica dopo aver esaminato la proposta.')}</p>
     <ProjectTeamSelector key={project.id} projectId={project.id} italian={italian} onSaved={() => setTeamVersion(v => v + 1)}/>
+    <ProjectGuidanceEditor key={'guidance-' + project.id} projectId={project.id} italian={italian}/>
     {planError && <p role="alert">{planError}</p>}
     <details><summary>{tr('Team work plan', 'Piano della squadra')}</summary>
       <p>{tr('Call estimates exclude provider retries and the optional extra round for user choices.', 'Le stime escludono i tentativi del provider e il ciclo aggiuntivo per le scelte utente.')}</p>

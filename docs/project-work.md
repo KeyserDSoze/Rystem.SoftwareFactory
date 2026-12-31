@@ -92,7 +92,21 @@ Automatic is the default. The project manager may ask no questions. Independent
 acceptance must pass before this gate. Choose Each review round to ask after a manager decision, including a
 revision decision. Recommended answers preserve that verdict. Other answers
 request a new candidate. Independent acceptance still follows the manager.
-Standing guidance and interruption of a provider call remain unsupported.
+Standing guidance is described below. Interruption of a provider call remains unsupported.
 
 The team work plan estimates logical calls for the configured normal rounds.
 It excludes provider retries and the optional extra user-directed round.
+
+## Standing project guidance
+
+Open Standing project guidance in the project team workspace to save or clear
+up to 8,000 characters of project preferences. Use Reload guidance to fetch
+the latest revision after a conflict. Reloading discards the local draft after
+confirmation. Do not include secrets.
+
+New team runs capture the saved text and revision. All roles in that run use
+the same snapshot, including after a fork. Start a new run to use updated
+guidance. Existing runs without a snapshot use empty guidance. Legacy direct
+generation reads the latest guidance at each step. The guidance is included
+in the context sent to configured AI providers and cannot guarantee that a
+model follows it.
