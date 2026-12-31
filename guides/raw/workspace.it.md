@@ -251,3 +251,13 @@ Lo streaming può cambiare destinazione prima dell’output. L’elenco mostra l
 200 richieste, inclusi i gruppi di embedding.
 
 ![Tracce delle richieste AI](../images/ai-request-traces-it.png)
+
+## Consultare il routing AI con Copilot
+
+Apri Impostazioni o Squadre AI e chiedi a Copilot di spiegare un percorso.
+Il lettore mostra le destinazioni ordinate, le capacità dei modelli e le
+destinazioni dei ruoli. Mostra anche il percorso di analisi usato quando quello
+Copilot è vuoto. Per modificare un percorso, controlla la proposta prima di
+applicarla. In Impostazioni puoi disabilitare il lettore nell’elenco strumenti.
+
+![Strumento di routing AI](../images/copilot-ai-routing-it.png)

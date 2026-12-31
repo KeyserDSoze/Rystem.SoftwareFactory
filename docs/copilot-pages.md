@@ -23,8 +23,8 @@ editing tools for each reference page.
 | auditors, audit | Quality | Verification results |
 | autopilot | Project | Autopilot status |
 | research | Project | Research notes |
-| app-state | Settings | Routing and team settings |
-| team-hub | Teams | Role and squad plans |
+| app-state | Settings | Routing reader and proposals available. Other settings editors remain open |
+| team-hub | Teams | Role and squad plans and routing reader |
 | annotations | Project artifacts | Filtered and bulk status proposals with revision checks |
 | book-settings | Project | Project platforms and brief |
 | network | Project | Feature dependencies and flows |
@@ -42,3 +42,10 @@ Factory has six Copilot page contracts. Contextual tools are defined in
 `CopilotPages.cs` and filtered by `CopilotToolDirectory.cs`. Project tools
 require a selected project. Settings tools are restricted to settings and
 teams. A page may need a selected project before its tools are available.
+
+The `ai_routing` reader is available on Settings and Teams. It returns configured
+and effective task routes, active role overrides and paged model capabilities.
+Use `task`, `integrationId`, `offset` and `roleOffset` to narrow results.
+Endpoints and secret identifiers are excluded. Route proposals require approval
+and use the settings revision for conflict detection. The read-only MCP
+interface exposes the same reader and optional filters.

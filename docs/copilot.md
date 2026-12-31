@@ -43,8 +43,11 @@ use the JSON tool protocol. An integration without native tools remains usable
 for the ordinary workflow. Native tool proposals still wait for approval.
 
 Copilot can propose a change to one existing feature during design or propose
-AI task routes using existing integration IDs. Inspect the before and after
-settings before applying a route proposal.
+AI task routes using existing integration IDs. In Settings or AI teams, ask
+Copilot to inspect AI routing first. The reader shows configured and effective
+routes, active role overrides and model capabilities without endpoints or secret
+identifiers. Results are paged by integration and role override. Inspect the
+before and after settings before applying a route proposal.
 
 ## Additional project tools and voice
 

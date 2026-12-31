@@ -83,6 +83,7 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         new("team_preset_catalog", "settings", "List global team presets, defaults and role IDs. Pass id for a preset's full definition and effective profile. Optional kind and offset filter the list.", "{}"),
         new("propose_team_presets", "settings", "Propose global team preset changes. Upsert replaces each named preset in full. Remove IDs explicitly. Defaults patch activities, with null clearing a default. Read each preset by id before replacing it. Override fields include creatorRoleId, reviewerRoleIds, projectManagerRoleId, maxRounds, minimumScore, criteriaTargets, minimumReviewerAverage, minimumReviewerVotes, consultantRoleIds, maxResearchRequests, acceptance and budget.",
             "{\"upsert\":[{\"id\":\"fast\",\"name\":\"Fast\",\"kind\":\"design\",\"baseId\":\"standard\",\"overrides\":{\"maxRounds\":1}}],\"removeIds\":[],\"defaults\":{\"design\":\"fast\"}}", true),
+        new("ai_routing", "settings", "Read AI task routes, active role overrides and safe integration metadata. Filter by task or integrationId. Page integrations with offset and role overrides with roleOffset. Use before proposing routes.", "{\"task\":\"analysis\",\"offset\":0,\"roleOffset\":0}"),
         new("team_plan", "settings", "Read configured roles, squads and task assignments without credentials.", "{}"),
         new("propose_platforms", "project", "Propose a supported platform selection before scaffolding.",
             "{\"platforms\":[\"dotnet\",\"react\"]}", true),
@@ -170,6 +171,8 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
                 return (Encode(ReadTeamPresetCatalog(catalog, args)), null);
             case "propose_team_presets":
                 return await ProposeTeamPresets(args, ct);
+            case "ai_routing":
+                return (Encode(ReadAiRouting(await factory.Settings(ct), args)), null);
             case "team_plan":
                 var settings = (await factory.Settings(ct)).Value;
                 return (Encode(new { settings.Roles, settings.Squads,
@@ -403,6 +406,52 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         return Bounded(text, 100000);
     }
 
+    private static object ReadAiRouting(Stored<FactorySettings> stored, JsonElement args)
+    {
+        if (args.ValueKind != JsonValueKind.Object || args.EnumerateObject().Any(p =>
+                p.Name is not ("task" or "integrationId" or "offset" or "roleOffset")) ||
+            args.EnumerateObject().Select(p => p.Name).Distinct().Count() != args.EnumerateObject().Count())
+            throw new DomainException("Invalid AI routing arguments.");
+        string? task = args.TryGetProperty("task", out _) ? RequiredString(args, "task") : null;
+        string? integrationId = args.TryGetProperty("integrationId", out _) ? RequiredString(args, "integrationId") : null;
+        if (task is not null && !FactorySettings.Tasks.Contains(task))
+            throw new DomainException("Unknown AI task.");
+        if (integrationId is not null && args.TryGetProperty("offset", out _))
+            throw new DomainException("Choose an integration or an offset.");
+        int Offset(string name)
+        {
+            if (!args.TryGetProperty(name, out var value)) return 0;
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int n) || n < 0)
+                throw new DomainException("Invalid AI routing offset.");
+            return n;
+        }
+        int offset = Offset("offset"), roleOffset = Offset("roleOffset");
+        var settings = stored.Value;
+        var integrations = settings.Integrations.Where(i => integrationId is null || i.Id == integrationId)
+            .OrderBy(i => i.Id, StringComparer.Ordinal).ToArray();
+        if (integrationId is not null && integrations.Length == 0) throw new DomainException("Integration not found.");
+        var tasks = task is null ? FactorySettings.Tasks : [task];
+        var routes = tasks.ToDictionary(t => t, t => settings.Routes.GetValueOrDefault(t) ?? []);
+        var effectiveRoutes = tasks.ToDictionary(t => t, t =>
+            t == "copilot" && routes[t].Length == 0 ? settings.Routes.GetValueOrDefault("analysis") ?? [] : routes[t]);
+        var roleTargets = tasks.SelectMany(t => SquadExecution.Plan(settings, t).Roles
+            .Where(r => r.Targets is { Length: > 0 }).Select(r => new { task = t, roleId = r.Id, targets = r.Targets })).ToArray();
+        const int pageSize = 8;
+        return new
+        {
+            stored.Revision, routes, effectiveRoutes,
+            integrations = integrations.Skip(offset).Take(pageSize).Select(i => new
+            {
+                i.Id, i.Model, i.Provider, i.NativeTools, i.StreamingTools, i.MaxRetries, i.MaxInputTokens,
+                i.MaxOutputTokens, i.InputPricePerMillion, i.OutputPricePerMillion, i.EmbeddingModel, i.EmbeddingPricePerMillion
+            }),
+            nextOffset = offset < integrations.Length - pageSize ? offset + pageSize : (int?)null,
+            roleTargets = roleTargets.Skip(roleOffset).Take(pageSize),
+            nextRoleOffset = roleOffset < roleTargets.Length - pageSize ? roleOffset + pageSize : (int?)null,
+            settings.EmbeddingIntegrationId, settings.UseSemanticContext
+        };
+    }
+
     private static object ReadTeamPresetCatalog(FactorySettings settings, JsonElement args)
     {
         if (args.ValueKind != JsonValueKind.Object || args.EnumerateObject().Any(p => p.Name is not ("id" or "kind" or "offset")))
@@ -461,6 +510,13 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
 
     private static JsonElement ToolSchema(CopilotTool tool)
     {
+        if (tool.Id == "ai_routing")
+            return JsonSerializer.SerializeToElement(new { type = "object", properties = new
+            {
+                task = new { type = "string", @enum = FactorySettings.Tasks },
+                integrationId = new { type = "string" }, offset = new { type = "integer", minimum = 0 },
+                roleOffset = new { type = "integer", minimum = 0 }
+            }, additionalProperties = false }, Json);
         if (tool.Id == "team_preset_catalog")
             return JsonSerializer.SerializeToElement(new { type = "object", properties = new {
                 id = new { type = "string" }, kind = new { type = "string", @enum = ProjectTeamPresetRules.Kinds },

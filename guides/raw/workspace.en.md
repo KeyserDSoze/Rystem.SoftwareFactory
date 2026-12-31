@@ -246,3 +246,13 @@ A sent attempt reached the HTTP client. Streaming can fall back before output.
 The list shows the latest 200 requests, including embedding batches.
 
 ![AI request traces](../images/ai-request-traces-en.png)
+
+## Inspect AI routing in Copilot
+
+Open Settings or AI teams and ask Copilot to explain a task route. The routing
+reader shows ordered targets, model capabilities and role overrides. It also
+shows the analysis route used when the Copilot route is empty. Ask for a route
+change to review the proposal before applying it. In Settings, the Copilot
+tools list lets you disable the routing reader.
+
+![AI routing tool setting](../images/copilot-ai-routing-en.png)
