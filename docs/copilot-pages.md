@@ -30,6 +30,9 @@ editing tools for each reference page.
 | network | Project | Feature dependencies and flows |
 | saga | Suites | Suite and project lists |
 
+Project context includes dedicated guidance and Autopilot plan readers and a
+revision-checked guidance proposal. Other page-specific editors remain open.
+
 Factory has six Copilot page contracts. Contextual tools are defined in
 `CopilotPages.cs` and filtered by `CopilotToolDirectory.cs`. Project tools
 require a selected project. Settings tools are restricted to settings and

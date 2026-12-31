@@ -176,3 +176,12 @@ Scegli A ogni ciclo per valutare le alternative dopo ogni decisione del capo pro
 Apri Guida permanente del progetto per aggiornare le preferenze. Le modifiche valgono dal prossimo passo. La cronologia mostra le revisioni usate. Una chiamata in corso conserva la guida iniziale. Non inserire segreti.
 
 ![Project guidance / Guida del progetto](../images/project-guidance-it.png)
+
+## Guida del progetto con Copilot
+
+Apri Copilot nel progetto e chiedi di aggiornare la guida permanente.
+Espandi Anteprima modifiche per confrontare i testi. Applica o rifiuta la
+proposta. Annulla ripristina il testo precedente se non ci sono altre modifiche.
+La nuova guida viene usata dal prossimo passo di lavoro.
+
+![Proposta della guida con Copilot](../images/copilot-guidance-it.png)

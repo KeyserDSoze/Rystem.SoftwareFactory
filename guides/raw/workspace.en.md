@@ -174,3 +174,12 @@ Choose Each review round to review material choices after each manager decision.
 Open Standing project guidance to update preferences. Changes apply at the next step. Guidance history shows the revisions used. An in-flight call keeps its original guidance. Do not include secrets.
 
 ![Project guidance / Guida del progetto](../images/project-guidance-en.png)
+
+## Copilot project guidance
+
+Open Copilot on a project and ask to update its standing guidance. Expand
+Preview changes to compare the saved text with the proposal. Apply or reject
+it explicitly. Undo restores the previous text if no later edit has occurred.
+The new guidance is used from the next work step.
+
+![Copilot guidance proposal](../images/copilot-guidance-en.png)

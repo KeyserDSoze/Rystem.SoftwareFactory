@@ -28,6 +28,17 @@ export function ProjectGuidanceEditor({ projectId, italian }: { projectId: strin
     }).catch(e => { if (active) setError(String(e.message ?? e)); });
     return () => { active = false; };
   }, [path]);
+  useEffect(() => {
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== projectId) return;
+      if (saved && draft !== saved.value.text) {
+        setNotice(tr('Guidance changed in Copilot. Reload to review it after saving or discarding your draft.',
+          'La guida è cambiata in Copilot. Ricaricala dopo aver salvato o scartato la bozza.'));
+      } else void load().catch(e => setError(String(e.message ?? e)));
+    };
+    window.addEventListener('factory-guidance-changed', changed);
+    return () => window.removeEventListener('factory-guidance-changed', changed);
+  }, [projectId, saved, draft, load, italian]);
   const perform = async (action: () => Promise<void>) => {
     setBusy(true); setError(''); setNotice('');
     try { await action(); } catch (e) { setError(e instanceof Error ? e.message : 'Request failed'); }

@@ -90,3 +90,14 @@ same directory. The six-round limit and proposal approval still apply.
 
 The [page comparison](copilot-pages.md) lists the reference screens and their
 Factory equivalents or remaining gaps.
+
+## Project guidance and Autopilot
+
+On a selected project, Copilot can read standing guidance and the Autopilot
+plan. It can propose replacing or clearing guidance. Preview the old and new
+text, then apply or reject the proposal. Undo is available until another
+guidance edit occurs. A conflicting edit requires a fresh proposal.
+
+Guidance changes apply at the next work step. If the guidance editor contains
+an unsaved draft, it preserves the draft and asks you to reload when ready.
+Do not put secrets in guidance.

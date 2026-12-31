@@ -355,6 +355,9 @@ api.MapPost("/copilot/turn", (CopilotTurnRequest r, Copilot c, CancellationToken
     c.Turn(r.Context, r.SessionId, r.Message, ct));
 api.MapPost("/copilot/proposals/{id:guid}/decide", (Guid id, CopilotDecision r, Copilot c, CancellationToken ct) =>
     c.Decide(id, r.Undo, r.Reject, ct));
+api.MapGet("/projects/{id:guid}/guidance-proposals", (Guid id, Copilot c, CancellationToken ct) => c.GuidanceProposals(id, ct));
+api.MapPost("/copilot/guidance-proposals/{id:guid}/decide", (Guid id, CopilotDecision r, Copilot c, CancellationToken ct) =>
+    c.DecideGuidance(id, r.Undo, r.Reject, ct));
 api.MapGet("/copilot/team-proposals", (Copilot c, CancellationToken ct) => c.TeamProposals(ct));
 api.MapPost("/copilot/team-proposals/{id:guid}/decide", (Guid id, CopilotDecision r, Copilot c, CancellationToken ct) =>
     c.DecideTeam(id, r.Undo, r.Reject, ct));

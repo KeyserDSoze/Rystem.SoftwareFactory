@@ -11,6 +11,8 @@ public sealed record CopilotSession(Guid Id, string Page, Guid? ProjectId, Copil
     string? EarlierSummary = null);
 public sealed record CopilotProposal(Guid Id, Guid ProjectId, long BaseRevision, SoftwareProject Before,
     SoftwareProject After, string Description, string Status, long? AppliedRevision);
+public sealed record GuidanceProposal(Guid Id, Guid ProjectId, long BaseRevision, ProjectGuidance Before,
+    ProjectGuidance After, string Status, long? AppliedRevision = null);
 public sealed record TeamProposal(Guid Id, long BaseRevision, FactorySettings Before, FactorySettings After,
     string Status, long? AppliedRevision);
 public sealed record ArtifactChange(string Path, string? Before, string After);
@@ -36,6 +38,9 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         new("project_flows", "project", "Read feature acceptance criteria and test flows.", "{}"),
         new("read_artifact", "project", "Read one artifact from the selected project.", "{\"path\":\"src/...\"}"),
         new("verification_results", "quality", "Read verification jobs for the selected project.", "{}"),
+        new("project_guidance", "project", "Read the standing project guidance and its revision.", "{}"),
+        new("propose_guidance", "project", "Propose replacement project guidance for user approval. An empty text clears it.", "{\"text\":\"Project preferences\"}", true),
+        new("autopilot_plan", "project", "Read autopilot task plans, current session options and status.", "{}"),
         new("autopilot_status", "project", "Read the selected project's autopilot status.", "{}"),
         new("search_project", "project", "Search project artifact paths and contents for relevant code or documentation.", "{\"query\":\"words\"}"),
         new("semantic_search", "project", "Search an explicitly built semantic index. Requires semantic context opt-in.",
@@ -160,6 +165,20 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
                 return ("Update roles and squads", team.Id);
             case "verification_results":
                 return (Encode(await queue.ForProject(id!.Value, ct)), null);
+            case "project_guidance":
+                return (Encode(await ProjectWork.Guidance(id!.Value, ct)), null);
+            case "propose_guidance":
+                if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("text", out var guidanceText) ||
+                    guidanceText.ValueKind != JsonValueKind.String || guidanceText.GetString()!.Length > 8000)
+                    throw new DomainException("Project guidance must be at most 8000 characters.");
+                var guidance = await ProjectWork.Guidance(id!.Value, ct);
+                var guidanceProposal = new GuidanceProposal(Guid.NewGuid(), id.Value, guidance.Revision, guidance.Value,
+                    new(guidanceText.GetString()!.Trim()), "pending");
+                await store.Save("copilot-guidance-proposal", guidanceProposal.Id.ToString(), guidanceProposal, 0, ct);
+                return ("Update standing project guidance", guidanceProposal.Id);
+            case "autopilot_plan":
+                return (Encode(new { tasks = await autopilot.Plan(id!.Value, ct), team = await ProjectWork.Plan(ct, id),
+                    session = (await autopilot.Get(id.Value, ct))?.Value }), null);
             case "autopilot_status":
                 return (Encode((await autopilot.Get(id!.Value, ct))?.Value), null);
             case "search_project":
@@ -598,6 +617,31 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
             p.Before.Stage, p.After.Stage, p.Before.Features, p.After.Features,
             p.After.Artifacts.Where(a => !p.Before.Artifacts.Any(b => b.Path == a.Path && b.Content == a.Content))
                 .Select(a => new ArtifactChange(a.Path, p.Before.Artifacts.FirstOrDefault(b => b.Path == a.Path)?.Content, a.Content)).ToArray(), p.Before.Platforms, p.After.Platforms)).ToArray();
+
+    public async Task<GuidanceProposal[]> GuidanceProposals(Guid projectId, CancellationToken ct)
+    {
+        await factory.Project(projectId, ct);
+        return (await store.List<GuidanceProposal>("copilot-guidance-proposal", ct)).Select(x => x.Value)
+            .Where(x => x.ProjectId == projectId).ToArray();
+    }
+
+    public async Task<Stored<ProjectGuidance>> DecideGuidance(Guid id, bool undo, bool reject, CancellationToken ct)
+    {
+        var item = await store.Get<GuidanceProposal>("copilot-guidance-proposal", id.ToString(), ct) ?? throw new KeyNotFoundException();
+        var proposal = item.Value;
+        if (reject && !undo && proposal.Status == "pending")
+        {
+            await store.Save("copilot-guidance-proposal", id.ToString(), proposal with { Status = "rejected" }, item.Revision, ct);
+            return await ProjectWork.Guidance(proposal.ProjectId, ct);
+        }
+        if ((undo && proposal.Status != "applied") || (!undo && proposal.Status != "pending"))
+            throw new DomainException("This proposal cannot be changed.");
+        var saved = await ProjectWork.SaveGuidance(proposal.ProjectId, (undo ? proposal.Before : proposal.After).Text,
+            undo ? proposal.AppliedRevision!.Value : proposal.BaseRevision, ct);
+        await store.Save("copilot-guidance-proposal", id.ToString(), proposal with { Status = undo ? "reverted" : "applied",
+            AppliedRevision = undo ? proposal.AppliedRevision : saved.Revision }, item.Revision, ct);
+        return saved;
+    }
 
     public async Task<TeamProposalView[]> TeamProposals(CancellationToken ct) =>
         (await store.List<TeamProposal>("copilot-team-proposal", ct)).Select(x => x.Value)
