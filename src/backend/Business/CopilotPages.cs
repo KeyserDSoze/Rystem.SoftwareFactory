@@ -13,6 +13,7 @@ public static class CopilotPages
         new("project", ["project_summary", "feature_plan", "project_flows", "search_project", "read_artifact", "propose_feature",
             "propose_design", "propose_artifacts", "autopilot_status", "research_notes", "semantic_search", "project_team_plan", "project_versions", "propose_platforms",
             "list_files", "feature_details", "compare_version", "decision_memory", "project_work_runs", "context_budget", "propose_approval",
+            "project_evaluation_criteria", "project_manager_decisions", "propose_project_decision",
             "project_annotations", "propose_annotation", "propose_annotation_status", "propose_annotation_statuses", "project_stakeholders", "propose_stakeholders", "project_guidance", "propose_guidance", "autopilot_plan", "project_team_selection", "propose_project_team"],
             ["Explain the feature dependencies", "Propose a change to this design"],
             ["Spiega le dipendenze delle funzionalità", "Proponi una modifica al disegno"]),

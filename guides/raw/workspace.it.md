@@ -261,3 +261,14 @@ Copilot è vuoto. Per modificare un percorso, controlla la proposta prima di
 applicarla. In Impostazioni puoi disabilitare il lettore nell’elenco strumenti.
 
 ![Strumento di routing AI](../images/copilot-ai-routing-it.png)
+
+## Decisioni di revisione con Copilot
+
+Seleziona un progetto e chiedi a Copilot i criteri di valutazione o le decisioni
+del capo progetto. I criteri mostrano la politica per una nuova esecuzione.
+Le decisioni salvate mostrano esito e punteggio per ogni ciclo. Per registrare
+una nota, chiedi una proposta con argomento, stato e motivo. Applica o rifiuta
+la proposta. Annulla rimuove la nota dal contesto futuro. Gli esiti delle
+esecuzioni restano invariati.
+
+![Proposta di decisione](../images/copilot-project-decision-it.png)

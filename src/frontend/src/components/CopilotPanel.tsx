@@ -17,6 +17,7 @@ type AnnotationProposal = { id: string; projectId: string; status: string; ancho
   changes?: { threadId: string; anchor: AnnotationAnchor; tag: string; before: string; after: string }[] | null };
 type StakeholderProposal = { id: string; projectId: string; status: string; baseRevision: number;
   before: { personas: StakeholderPersona[] }; after: { personas: StakeholderPersona[] } };
+type DecisionProposal = { id: string; projectId: string; status: string; topic: string; decision: string; reason: string };
 type GuidanceProposal = { id: string; projectId: string; status: string; baseRevision: number;
   before: { text: string }; after: { text: string } };
 type TeamProposal = { id: string; status: string; beforeRoles: unknown[]; afterRoles: unknown[];
@@ -44,6 +45,7 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
   const [selectionProposals, setSelectionProposals] = useState<TeamSelectionProposal[]>([]);
   const [annotationProposals, setAnnotationProposals] = useState<AnnotationProposal[]>([]);
   const [stakeholderProposals, setStakeholderProposals] = useState<StakeholderProposal[]>([]);
+  const [decisionProposals, setDecisionProposals] = useState<DecisionProposal[]>([]);
   const [guidanceProposals, setGuidanceProposals] = useState<GuidanceProposal[]>([]);
   const [teams, setTeams] = useState<TeamProposal[]>([]);
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -56,9 +58,13 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
   const [reload, setReload] = useState(0);
   const { page, projectId, artifactPath } = context;
   const tr = (en: string, it: string) => italian ? it : en;
+  const decisionLabels: Record<string, string> = { accepted: tr('accepted', 'accettata'), rejected: tr('rejected', 'rifiutata'),
+    open: tr('open', 'aperta'), pending: tr('pending', 'in attesa'), applied: tr('applied', 'applicata'),
+    reverted: tr('reverted', 'annullata') };
+  const decisionLabel = (value: string) => decisionLabels[value] ?? value;
   useEffect(() => {
     let active = true;
-    setSession(null); setSessions([]); setProposals([]); setSelectionProposals([]); setAnnotationProposals([]); setStakeholderProposals([]); setGuidanceProposals([]); setTeams([]); setError(''); setMessage('');
+    setSession(null); setSessions([]); setProposals([]); setSelectionProposals([]); setAnnotationProposals([]); setStakeholderProposals([]); setGuidanceProposals([]); setDecisionProposals([]); setTeams([]); setError(''); setMessage('');
     if (connected) {
       void request<boolean>('/copilot/stream-available').then(x => { if (active) setStreamAvailable(x === true); }).catch(() => {});
       void request<{ suggestionsEn?: string[]; suggestionsIt?: string[] }>('/copilot/pages/' + page)
@@ -80,6 +86,8 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
       .then(p => { if (active) setAnnotationProposals(p); }).catch(e => { if (active) setError(String(e.message ?? e)); });
     if (connected && projectId) void request<StakeholderProposal[]>('/projects/' + projectId + '/stakeholder-proposals')
       .then(p => { if (active) setStakeholderProposals(p); }).catch(e => { if (active) setError(String(e.message ?? e)); });
+    if (connected && projectId) void request<DecisionProposal[]>('/projects/' + projectId + '/decision-proposals')
+      .then(p => { if (active) setDecisionProposals(p); }).catch(e => { if (active) setError(String(e.message ?? e)); });
     if (connected && projectId) void request<GuidanceProposal[]>('/projects/' + projectId + '/guidance-proposals')
       .then(p => { if (active) setGuidanceProposals(p); }).catch(e => { if (active) setError(String(e.message ?? e)); });
     if (connected && (page === 'settings' || page === 'teams')) void request<TeamProposal[]>('/copilot/team-proposals')
@@ -141,6 +149,17 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
     } catch (e) { setError(e instanceof Error ? e.message : 'Decision failed.'); }
     finally { setBusy(false); }
   };
+  const decideProjectDecision = async (id: string, undo: boolean, reject: boolean) => {
+    setBusy(true); setError('');
+    try {
+      await request('/copilot/decision-proposals/' + id + '/decide', 'POST', { undo, reject });
+      if (projectId) {
+        setDecisionProposals(await request<DecisionProposal[]>('/projects/' + projectId + '/decision-proposals'));
+        if (!reject) window.dispatchEvent(new CustomEvent('factory-decisions-changed', { detail: projectId }));
+      }
+    } catch (e) { setError(e instanceof Error ? e.message : 'Decision failed.'); }
+    finally { setBusy(false); }
+  };
   const decideGuidance = async (id: string, undo: boolean, reject: boolean) => {
     setBusy(true); setError('');
     try {
@@ -181,6 +200,7 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
           const selection = selectionProposals.find(p => p.id === m.proposalId);
           const annotation = annotationProposals.find(p => p.id === m.proposalId);
           const stakeholders = stakeholderProposals.find(p => p.id === m.proposalId);
+          const decision = decisionProposals.find(p => p.id === m.proposalId);
           const guidance = guidanceProposals.find(p => p.id === m.proposalId);
           return <div key={index} className={'copilot-message ' + m.role}><small>{m.role === 'user' ? tr('You', 'Tu') : 'Copilot'}</small>
             <p>{m.text}</p>{m.tools.length > 0 && <small>{tr('Tools', 'Strumenti')} · {m.tools.join(', ')}</small>}
@@ -228,6 +248,14 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => void decideStakeholders(stakeholders.id, false, true)}>{tr('Reject', 'Rifiuta')}</Button>
               </>}{stakeholders.status === 'applied' && <Button variant="secondary" size="sm" disabled={busy}
                 onClick={() => void decideStakeholders(stakeholders.id, true, false)}>{tr('Undo', 'Annulla')}</Button>}<small>{stakeholders.status}</small></div>
+            </div>}
+            {decision && <div className="proposal"><strong>{tr('Record project decision', 'Memorizza decisione del progetto')}</strong>
+              <p>{decision.topic} · {decisionLabel(decision.decision)}</p><pre>{decision.reason}</pre>
+              <div className="action-row">{decision.status === 'pending' && <>
+                <Button size="sm" disabled={busy} onClick={() => void decideProjectDecision(decision.id, false, false)}>{tr('Apply', 'Applica')}</Button>
+                <Button variant="secondary" size="sm" disabled={busy} onClick={() => void decideProjectDecision(decision.id, false, true)}>{tr('Reject', 'Rifiuta')}</Button>
+              </>}{decision.status === 'applied' && <Button variant="secondary" size="sm" disabled={busy}
+                onClick={() => void decideProjectDecision(decision.id, true, false)}>{tr('Undo', 'Annulla')}</Button>}<small>{decisionLabel(decision.status)}</small></div>
             </div>}
             {guidance && <div className="proposal"><strong>{tr('Update project guidance', 'Aggiorna guida del progetto')}</strong>
               <details><summary>{tr('Preview changes', 'Anteprima modifiche')}</summary>

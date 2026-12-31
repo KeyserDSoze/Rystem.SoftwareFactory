@@ -124,3 +124,12 @@ can continue remotely and incur charges. Late responses are discarded when the
 run or session ownership has changed. A new attempt waits for the previous
 work lease to be released. Stopping cannot undo work already saved or external
 effects already performed.
+
+## Decision notes from Copilot
+
+A project-scoped Copilot proposal can record a topic, state and reason in
+decision memory. Apply or reject the note explicitly. Undo removes an applied
+note from future context and retains its proposal history. Work verdicts and
+acceptance gates remain unchanged. The review criteria reader shows the
+effective policy for new runs. Saved run decisions retain their original
+lineup and review scores.

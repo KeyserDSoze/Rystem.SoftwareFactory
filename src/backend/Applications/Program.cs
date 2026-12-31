@@ -326,6 +326,9 @@ api.MapPost("/copilot/annotation-proposals/{id:guid}/decide", (Guid id, CopilotD
 api.MapGet("/projects/{id:guid}/stakeholders", (Guid id, ProjectStakeholderService s, CancellationToken ct) => s.Get(id, ct));
 api.MapPut("/projects/{id:guid}/stakeholders", (Guid id, StakeholderRequest r, ProjectStakeholderService s, CancellationToken ct) =>
     s.Save(id, r.Revision, new(r.Personas), ct));
+api.MapGet("/projects/{id:guid}/decision-proposals", (Guid id, Copilot c, CancellationToken ct) => c.ProjectDecisionProposals(id, ct));
+api.MapPost("/copilot/decision-proposals/{id:guid}/decide", (Guid id, CopilotDecision r, Copilot c, CancellationToken ct) =>
+    c.DecideProjectDecision(id, r.Undo, r.Reject, ct));
 api.MapGet("/projects/{id:guid}/guidance", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Guidance(id, ct));
 api.MapPut("/projects/{id:guid}/guidance", (Guid id, GuidanceRequest r, ProjectWorkflow e, CancellationToken ct) =>
     e.SaveGuidance(id, r.Text, r.Revision, ct));

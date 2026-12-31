@@ -9,8 +9,8 @@ editing tools for each reference page.
 | --- | --- | --- |
 | readers | Project team | Project stakeholder personas, goals and constraints |
 | ghostwriters | Teams | Role instructions and model targets |
-| director | Project team | Project manager decisions and acceptance |
-| evaluation-style | Teams / project team | Review criteria configuration |
+| director | Project team | Project manager decisions and acceptance reader |
+| evaluation-style | Teams / project team | Effective review criteria reader and preset proposals |
 | autopilot-settings | Project | Session limits and options |
 | canon | Project | Domain features and artifacts |
 | chapter | Project | Feature work and artifact proposals |
@@ -49,3 +49,11 @@ Use `task`, `integrationId`, `offset` and `roleOffset` to narrow results.
 Endpoints and secret identifiers are excluded. Route proposals require approval
 and use the settings revision for conflict detection. The read-only MCP
 interface exposes the same reader and optional filters.
+
+Project Copilot exposes `project_evaluation_criteria` and
+`project_manager_decisions`. The latter reads saved verdicts, actions and
+reviewer scores by run and round. `propose_project_decision` creates a note
+for explicit approval and can be undone. It cannot change a work verdict.
+The two readers are also available through read-only MCP.
+Use `offset` to page activities, then `kind` and `criterionOffset` to page
+criteria for one activity. Follow `nextCriterionOffset` while it is present.

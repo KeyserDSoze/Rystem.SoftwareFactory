@@ -51,6 +51,10 @@ public sealed record ProjectContext(string Summary, string Features, ContextFile
     GuidanceSnapshot? Guidance = null, StakeholderSnapshot? Stakeholders = null,
     ArtifactAnnotations.ContextThread[]? Annotations = null);
 public sealed record WorkLease(Guid Owner, DateTimeOffset Until);
+public sealed record ReviewCriteria(string[] ReviewerIds, string ProjectManagerId, int MaxRounds, double MinimumScore,
+    Dictionary<string, double>? CriteriaTargets, double? MinimumReviewerAverage, int MinimumReviewerVotes);
+public sealed record ProjectEvaluationPolicy(string Kind, string? EffectivePresetId, string Source,
+    string CreatorId, ReviewCriteria Review, ReviewCriteria? Acceptance);
 public sealed record WorkPlanStep(string Kind, string Creator, string[] Reviewers, string ProjectManager,
     int MaxRounds, double MinimumScore, int MaximumCalls, string[]? AcceptanceReviewers = null, string? AcceptanceManager = null, ProjectWorkBudget? Budget = null);
 
@@ -152,6 +156,26 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         return (await store.List<ProjectWorkRun>("editorial-run", ct)).Where(r => r.Value.ProjectId == projectId)
             .OrderByDescending(r => r.Value.CreatedAt).ToArray();
     }
+    public async Task<ProjectEvaluationPolicy[]> EvaluationPolicies(Guid projectId, string? kind, CancellationToken ct)
+    {
+        if (kind is not null && !Kinds.Contains(kind)) throw new DomainException("Unknown project team activity.");
+        var settings = (await factory.Settings(ct)).Value;
+        var selection = (await new ProjectTeamAssignments(store, factory).Get(projectId, ct)).Value;
+        return (kind is null ? Kinds : [kind]).Select(k =>
+        {
+            var selected = selection.PresetIds.GetValueOrDefault(k);
+            var presetId = selected ?? settings.ProjectTeamDefaults?.GetValueOrDefault(k);
+            var profile = ProjectTeamPresetRules.Resolve(settings, k, selected);
+            var lineup = Lineup(settings, k, selected);
+            var review = new ReviewCriteria(lineup.Reviewers.Select(r => r.Id).ToArray(), lineup.ProjectManager.Id,
+                lineup.MaxRounds, lineup.MinimumScore, lineup.CriteriaTargets, lineup.MinimumReviewerAverage, lineup.MinimumReviewerVotes);
+            var acceptance = profile?.Acceptance is { } a ? new ReviewCriteria(a.ReviewerRoleIds, a.ProjectManagerRoleId,
+                a.MaxRounds, a.MinimumScore, a.CriteriaTargets, a.MinimumReviewerAverage, a.MinimumReviewerVotes) : null;
+            return new ProjectEvaluationPolicy(k, presetId, presetId is not null ? "preset" : profile is not null ? "profile" : "built-in",
+                lineup.Creator.Id, review, acceptance);
+        }).ToArray();
+    }
+
     public async Task<WorkPlanStep[]> Plan(CancellationToken ct, Guid? projectId = null)
     {
         var settings = (await factory.Settings(ct)).Value;
@@ -692,8 +716,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
     public async Task<ProjectDecision> Remember(Guid projectId, string topic, string decision, string reason, CancellationToken ct)
     {
         await factory.Project(projectId, ct);
-        if (string.IsNullOrWhiteSpace(topic) || topic.Length > 200 || decision is not ("accepted" or "rejected" or "open") ||
-            string.IsNullOrWhiteSpace(reason) || reason.Length > 4000) throw new DomainException("Invalid project decision.");
+        ProjectDecisionRules.Validate(topic, decision, reason);
         var note = new ProjectDecision(Guid.NewGuid(), projectId, topic.Trim(), decision, reason.Trim(), DateTimeOffset.UtcNow);
         await store.Save("project-decision", note.Id.ToString(), note, 0, ct);
         return note;
@@ -711,7 +734,10 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             new ProjectDecision(r.Id, projectId, r.Kind + " acceptance round " + v.Round,
                 v.AcceptanceDecision!.Verdict == "approve" ? "accepted" : "rejected",
                 v.AcceptanceDecision.Reason, r.CreatedAt, r.Id)));
-        return notes.Concat(decisions).Concat(acceptance).OrderByDescending(x => x.At).Take(100).ToArray();
+        var approved = (await new ProjectDecisionNotes(store, factory).List(projectId, ct))
+            .Where(p => p.Status == "applied" && p.AppliedAt.HasValue)
+            .Select(p => new ProjectDecision(p.Id, projectId, p.Topic, p.Decision, p.Reason, p.AppliedAt!.Value));
+        return notes.Concat(approved).Concat(decisions).Concat(acceptance).OrderByDescending(x => x.At).Take(100).ToArray();
     }
     public async Task<SearchHit[]> Search(Guid projectId, string query, CancellationToken ct)
     {

@@ -50,6 +50,9 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         new("project_flows", "project", "Read feature acceptance criteria and test flows.", "{}"),
         new("read_artifact", "project", "Read one artifact from the selected project.", "{\"path\":\"src/...\"}"),
         new("verification_results", "quality", "Read verification jobs for the selected project.", "{}"),
+        new("project_evaluation_criteria", "project", "Read effective review and acceptance criteria, thresholds and project manager roles. Page activities with offset or select kind and page criteria with criterionOffset.", "{\"kind\":\"design\"}"),
+        new("project_manager_decisions", "project", "Read project manager verdicts and scores. Filter by runId and round for actions and reviewer scores. Page decisions with offset, actions with actionOffset and reviews with reviewOffset.", "{\"offset\":0}"),
+        new("propose_project_decision", "project", "Propose a project decision memory note for human approval. This does not change a work verdict. Decision must be accepted, rejected or open.", "{\"topic\":\"Storage\",\"decision\":\"open\",\"reason\":\"Review retention\"}", true),
         new("project_team_selection", "project", "Read project team preset selections, available presets and effective profiles.", "{}"),
         new("propose_project_team", "project", "Propose project team preset selections by activity. Omit an activity to use the global default. An empty map clears all selections.",
             "{\"presetIds\":{\"design\":\"preset-id\"}}", true),
@@ -202,6 +205,45 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
                 return ("Update roles and squads", team.Id);
             case "verification_results":
                 return (Encode(await queue.ForProject(id!.Value, ct)), null);
+            case "project_evaluation_criteria":
+                if (args.ValueKind != JsonValueKind.Object || args.EnumerateObject().Any(p => p.Name is not ("kind" or "offset" or "criterionOffset")) ||
+                    args.EnumerateObject().Select(p => p.Name).Distinct().Count() != args.EnumerateObject().Count() ||
+                    args.TryGetProperty("kind", out _) && args.TryGetProperty("offset", out _) ||
+                    args.TryGetProperty("criterionOffset", out _) && !args.TryGetProperty("kind", out _))
+                    throw new DomainException("Invalid evaluation criteria arguments.");
+                var kind = args.TryGetProperty("kind", out _) ? RequiredString(args, "kind") : null;
+                int policyOffset = 0;
+                if (args.TryGetProperty("offset", out var policyStart) &&
+                    (policyStart.ValueKind != JsonValueKind.Number || !policyStart.TryGetInt32(out policyOffset) || policyOffset < 0))
+                    throw new DomainException("Invalid evaluation criteria offset.");
+                int criterionOffset = 0;
+                if (args.TryGetProperty("criterionOffset", out var criterionStart) &&
+                    (criterionStart.ValueKind != JsonValueKind.Number || !criterionStart.TryGetInt32(out criterionOffset) || criterionOffset < 0))
+                    throw new DomainException("Invalid evaluation criterion offset.");
+                var policies = await ProjectWork.EvaluationPolicies(id!.Value, kind, ct);
+                var policyPage = policies.Skip(policyOffset).Take(1).Select(p =>
+                {
+                    static ReviewCriteria Page(ReviewCriteria criteria, int start) => criteria with
+                    {
+                        CriteriaTargets = criteria.CriteriaTargets?.OrderBy(c => c.Key, StringComparer.Ordinal)
+                            .Skip(start).Take(2).ToDictionary(c => c.Key, c => c.Value)
+                    };
+                    return p with { Review = Page(p.Review, criterionOffset),
+                        Acceptance = p.Acceptance is null ? null : Page(p.Acceptance, criterionOffset) };
+                }).ToArray();
+                int criterionCount = policies.Skip(policyOffset).Take(1).Select(p => Math.Max(
+                    p.Review.CriteriaTargets?.Count ?? 0, p.Acceptance?.CriteriaTargets?.Count ?? 0)).FirstOrDefault();
+                return (Encode(new { policies = policyPage, nextCriterionOffset = criterionOffset < criterionCount - 2 ? criterionOffset + 2 : (int?)null,
+                    nextOffset = policyOffset < policies.Length - 1 ? policyOffset + 1 : (int?)null }), null);
+            case "project_manager_decisions":
+                return (Encode(await ReadManagerDecisions(id!.Value, args, ct)), null);
+            case "propose_project_decision":
+                if (args.ValueKind != JsonValueKind.Object || args.EnumerateObject().Any(p => p.Name is not ("topic" or "decision" or "reason")) ||
+                    args.EnumerateObject().Select(p => p.Name).Distinct().Count() != args.EnumerateObject().Count())
+                    throw new DomainException("Invalid project decision arguments.");
+                var decisionProposal = await new ProjectDecisionNotes(store, factory).Propose(id!.Value,
+                    RequiredString(args, "topic"), RequiredString(args, "decision"), RequiredString(args, "reason"), ct);
+                return ("Record project decision: " + decisionProposal.Topic, decisionProposal.Id);
             case "project_team_selection":
                 var selection = await new ProjectTeamAssignments(store, factory).Get(id!.Value, ct);
                 var teamSettings = (await factory.Settings(ct)).Value;
@@ -406,6 +448,67 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         return Bounded(text, 100000);
     }
 
+    private async Task<object> ReadManagerDecisions(Guid projectId, JsonElement args, CancellationToken ct)
+    {
+        if (args.ValueKind != JsonValueKind.Object || args.EnumerateObject().Any(p =>
+                p.Name is not ("runId" or "round" or "offset" or "actionOffset" or "reviewOffset")) ||
+            args.EnumerateObject().Select(p => p.Name).Distinct().Count() != args.EnumerateObject().Count())
+            throw new DomainException("Invalid manager decision arguments.");
+        int Number(string name, int fallback = 0)
+        {
+            if (!args.TryGetProperty(name, out var value)) return fallback;
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int n) || n < 0)
+                throw new DomainException("Invalid manager decision offset or round.");
+            return n;
+        }
+        Guid? runId = null;
+        if (args.TryGetProperty("runId", out var runValue))
+        {
+            if (runValue.ValueKind != JsonValueKind.String || !Guid.TryParse(runValue.GetString(), out var parsed))
+                throw new DomainException("Invalid work run ID.");
+            runId = parsed;
+        }
+        int round = Number("round"), offset = Number("offset"), actionOffset = Number("actionOffset"), reviewOffset = Number("reviewOffset");
+        bool detail = args.TryGetProperty("round", out _);
+        if (detail && (runId is null || round < 1 || args.TryGetProperty("offset", out _)) ||
+            !detail && (args.TryGetProperty("actionOffset", out _) || args.TryGetProperty("reviewOffset", out _)))
+            throw new DomainException("Select a run and round for decision details.");
+        var runs = (await ProjectWork.Runs(projectId, ct)).Select(r => r.Value).ToArray();
+        if (runId.HasValue)
+            runs = runs.Where(r => r.Id == runId).ToArray();
+        if (runId.HasValue && runs.Length == 0) throw new DomainException("Work run not found for this project.");
+        var versions = runs.SelectMany(r => r.Versions.Where(v => v.Decision is not null || v.AcceptanceDecision is not null)
+            .OrderByDescending(v => v.Round).Select(v => (Run: r, Version: v))).Where(x => !detail || x.Version.Round == round).ToArray();
+        if (detail && versions.Length == 0) throw new DomainException("Manager decision not found for this round.");
+        static string Clip(string? text, int max) => string.IsNullOrEmpty(text) ? "" : text[..Math.Min(text.Length, max)];
+        object Summary((ProjectWorkRun Run, WorkVersion Version) x) => new
+        {
+            runId = x.Run.Id, x.Run.Kind, x.Run.FeatureId, round = x.Version.Round,
+            projectManagerId = x.Run.Lineup.ProjectManager.Id, verdict = x.Version.Decision?.Verdict,
+            score = x.Version.Decision?.Score, reason = Clip(x.Version.Decision?.Reason, 300),
+            acceptanceManagerId = x.Run.Acceptance?.ProjectManager.Id, acceptanceVerdict = x.Version.AcceptanceDecision?.Verdict,
+            acceptanceScore = x.Version.AcceptanceDecision?.Score, acceptanceReason = Clip(x.Version.AcceptanceDecision?.Reason, 300)
+        };
+        if (!detail)
+            return new { decisions = versions.Skip(offset).Take(3).Select(Summary),
+                nextOffset = offset < versions.Length - 3 ? offset + 3 : (int?)null };
+        var version = versions[0].Version;
+        var actions = (version.Decision?.Actions ?? []).Select(a => (Stage: "review", Action: a))
+            .Concat((version.AcceptanceDecision?.Actions ?? []).Select(a => (Stage: "acceptance", Action: a))).ToArray();
+        var reviews = (version.Reviews ?? []).Select(r => (Stage: "review", Review: r))
+            .Concat((version.AcceptanceReviews ?? []).Select(r => (Stage: "acceptance", Review: r))).ToArray();
+        return new
+        {
+            decisions = versions.Select(Summary),
+            actions = actions.Skip(actionOffset).Take(3).Select(a => new { stage = a.Stage, a.Action.Finding, a.Action.Decision,
+                reason = Clip(a.Action.Reason, 250), fix = Clip(a.Action.Fix, 250) }),
+            nextActionOffset = actionOffset < actions.Length - 3 ? actionOffset + 3 : (int?)null,
+            reviewScores = reviews.Skip(reviewOffset).Take(1).Select(r => new { stage = r.Stage, r.Review.RoleId, r.Review.Score,
+                criteria = (r.Review.Criteria ?? new()).Take(20).GroupBy(k => Clip(k.Key, 80)).ToDictionary(g => g.Key, g => g.First().Value) }),
+            nextReviewOffset = reviewOffset < reviews.Length - 1 ? reviewOffset + 1 : (int?)null
+        };
+    }
+
     private static object ReadAiRouting(Stored<FactorySettings> stored, JsonElement args)
     {
         if (args.ValueKind != JsonValueKind.Object || args.EnumerateObject().Any(p =>
@@ -510,6 +613,19 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
 
     private static JsonElement ToolSchema(CopilotTool tool)
     {
+        if (tool.Id == "project_evaluation_criteria")
+            return JsonSerializer.SerializeToElement(new { type = "object", properties = new {
+                kind = new { type = "string", @enum = ProjectTeamPresetRules.Kinds }, offset = new { type = "integer", minimum = 0 },
+                criterionOffset = new { type = "integer", minimum = 0 } }, additionalProperties = false }, Json);
+        if (tool.Id == "project_manager_decisions")
+            return JsonSerializer.SerializeToElement(new { type = "object", properties = new {
+                runId = new { type = "string" }, round = new { type = "integer", minimum = 1 },
+                offset = new { type = "integer", minimum = 0 }, actionOffset = new { type = "integer", minimum = 0 },
+                reviewOffset = new { type = "integer", minimum = 0 } }, additionalProperties = false }, Json);
+        if (tool.Id == "propose_project_decision")
+            return JsonSerializer.SerializeToElement(new { type = "object", properties = new {
+                topic = new { type = "string" }, decision = new { type = "string", @enum = new[] { "accepted", "rejected", "open" } },
+                reason = new { type = "string" } }, required = new[] { "topic", "decision", "reason" }, additionalProperties = false }, Json);
         if (tool.Id == "ai_routing")
             return JsonSerializer.SerializeToElement(new { type = "object", properties = new
             {
@@ -983,6 +1099,12 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
             AppliedRevision = undo ? proposal.AppliedRevision : saved.Revision }, item.Revision, ct);
         return saved;
     }
+
+    public Task<ProjectDecisionProposal[]> ProjectDecisionProposals(Guid projectId, CancellationToken ct) =>
+        new ProjectDecisionNotes(store, factory).List(projectId, ct);
+
+    public Task<ProjectDecisionProposal> DecideProjectDecision(Guid id, bool undo, bool reject, CancellationToken ct) =>
+        new ProjectDecisionNotes(store, factory).Decide(id, undo, reject, ct);
 
     public async Task<GuidanceProposal[]> GuidanceProposals(Guid projectId, CancellationToken ct)
     {

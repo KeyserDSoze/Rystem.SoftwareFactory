@@ -256,3 +256,13 @@ change to review the proposal before applying it. In Settings, the Copilot
 tools list lets you disable the routing reader.
 
 ![AI routing tool setting](../images/copilot-ai-routing-en.png)
+
+## Review decisions in Copilot
+
+Select a project and ask Copilot to explain its review criteria or the project
+manager's decisions. The criteria show the policy for a new run. Saved decisions
+show the verdict and score for each round. Ask for a decision note to record a
+topic, state and reason. Apply or reject the proposal. Undo removes an applied
+note from future context. Work verdicts stay unchanged.
+
+![Project decision proposal](../images/copilot-project-decision-en.png)

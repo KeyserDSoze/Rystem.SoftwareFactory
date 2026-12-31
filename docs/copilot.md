@@ -155,3 +155,17 @@ Copilot can filter by path, status and tag, and page through eight thread
 summaries at a time. Ask for a status change on selected IDs or matching
 threads. Preview every change before approval. Up to 100 threads can be
 updated together. Any intervening edit prevents the whole apply or undo.
+
+## Review criteria and decision memory
+
+In a selected project, ask Copilot to explain the effective review and
+acceptance criteria for an activity. The reader resolves the project preset,
+global default or built-in team used for a new run. Existing runs retain their
+original lineup. Ask for manager decisions to inspect verdicts, actions and
+reviewer scores. Select a run and round for details and use the returned offsets
+to read further pages.
+
+Copilot can propose a decision memory note with a topic, state and reason.
+Review it before applying. Reject leaves it out of memory. Undo removes an
+applied note from future context while preserving the proposal history.
+These notes do not change a work verdict or bypass acceptance gates.

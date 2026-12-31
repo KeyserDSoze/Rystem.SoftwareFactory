@@ -138,6 +138,13 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
     setRuns(r); setNotes(n); return r;
   }, [base]);
   useEffect(() => { void reload().catch(e => setError(String(e.message ?? e))); }, [reload, revision]);
+  useEffect(() => {
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === project.id) void reload().catch(e => setError(String(e.message ?? e)));
+    };
+    window.addEventListener('factory-decisions-changed', changed);
+    return () => window.removeEventListener('factory-decisions-changed', changed);
+  }, [project.id, reload]);
   useEffect(() => { if (requestedRun) { setSelected(requestedRun); void reload().catch(() => undefined); } }, [requestedRun, reload]);
   const [teamVersion, setTeamVersion] = useState(0);
   const [planError, setPlanError] = useState('');

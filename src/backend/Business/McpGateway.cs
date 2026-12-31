@@ -9,6 +9,8 @@ public sealed class McpGateway(Copilot copilot)
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly Dictionary<string, string[]> Arguments = new()
     {
+        ["project_evaluation_criteria"] = ["kind", "offset", "criterionOffset"],
+        ["project_manager_decisions"] = ["runId", "round", "offset", "actionOffset", "reviewOffset"],
         ["ai_routing"] = ["task", "integrationId", "offset", "roleOffset"],
         ["read_artifact"] = ["path"], ["search_project"] = ["query"], ["feature_details"] = ["id"],
         ["compare_version"] = ["revision"], ["context_budget"] = ["query"], ["semantic_search"] = ["query", "includeSuite"]
@@ -25,8 +27,8 @@ public sealed class McpGateway(Copilot copilot)
         }
         foreach (var arg in Arguments.GetValueOrDefault(tool.Id) ?? [])
         {
-            properties[arg] = new { type = arg is "revision" or "offset" or "roleOffset" ? "integer" : arg == "includeSuite" ? "boolean" : "string" };
-            if (tool.Id != "context_budget" && tool.Id != "ai_routing" && arg != "includeSuite") required.Add(arg);
+            properties[arg] = new { type = arg is "revision" or "offset" or "roleOffset" or "criterionOffset" or "round" or "actionOffset" or "reviewOffset" ? "integer" : arg == "includeSuite" ? "boolean" : "string" };
+            if (tool.Id != "context_budget" && tool.Id != "ai_routing" && tool.Id != "project_evaluation_criteria" && tool.Id != "project_manager_decisions" && arg != "includeSuite") required.Add(arg);
         }
         return new { name = tool.Id, description = tool.Description,
             inputSchema = new { type = "object", properties, required, additionalProperties = false },
@@ -64,6 +66,11 @@ public sealed class McpGateway(Copilot copilot)
                     if (projectId.ValueKind != JsonValueKind.String || !Guid.TryParse(projectId.GetString(), out var parsed))
                         return (Error(id, -32602, "Invalid projectId."), 200);
                     project = parsed;
+                    // Project scope belongs to the transport and is not a tool argument.
+                    if (args.EnumerateObject().Select(p => p.Name).Distinct().Count() != args.EnumerateObject().Count())
+                        return (Error(id, -32602, "Duplicate arguments."), 200);
+                    args = JsonSerializer.SerializeToElement(args.EnumerateObject().Where(p => p.Name != "projectId")
+                        .ToDictionary(p => p.Name, p => p.Value), Json);
                 }
                 try
                 {
