@@ -341,3 +341,11 @@ seleziona la codifica corrispondente se la conosci. L’utilizzo mostra il metod
 di stima. La struttura dei messaggi resta stimata.
 
 ![Model tokenizers / Tokenizer dei modelli](../images/model-tokenizers-it.png)
+
+## Impostazioni e costi con Copilot
+
+Apri Impostazioni e Copilot. Scegli il suggerimento sui costi o chiedi
+l’utilizzo per modello o giorno. Il lettore mostra i tentativi conservati e
+distingue prezzi e token mancanti. Non modifica budget o credenziali.
+
+![Copilot settings](../images/copilot-settings-insights-it.png)

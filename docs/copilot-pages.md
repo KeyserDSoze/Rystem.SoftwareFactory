@@ -23,7 +23,7 @@ editing tools for each reference page.
 | auditors, audit | Quality | Verification results |
 | autopilot | Project | Autopilot status, plan and saved defaults |
 | research | Project | Research notes |
-| app-state | Settings | Routing reader and proposals available. Other settings editors remain open |
+| app-state | Settings | Safe settings and usage readers, routing reader and proposals available. Other settings editors remain open |
 | team-hub | Teams | Role and squad plans and routing reader |
 | annotations | Project artifacts | Filtered and bulk status proposals with revision checks |
 | book-settings | Project | Project platforms and brief |
@@ -68,3 +68,5 @@ Project Copilot also exposes `autopilot_preferences` and
 `propose_autopilot_preferences`. These read and propose defaults for future
 sessions. The preview supports approval, rejection and revision-checked undo.
 See [project autopilot defaults](autopilot-preferences.md).
+
+See [settings and usage insights](copilot-settings-insights.md) for the read-only tools.

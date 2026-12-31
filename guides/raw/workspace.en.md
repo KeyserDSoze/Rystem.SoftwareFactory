@@ -335,3 +335,11 @@ encoding when known. Usage shows the estimation method. Chat framing remains
 an estimate.
 
 ![Model tokenizers / Tokenizer dei modelli](../images/model-tokenizers-en.png)
+
+## Copilot settings and costs
+
+Open Settings and Copilot. Choose the cost suggestion or ask for usage by
+model or day. The reader reports retained attempts and distinguishes missing
+prices and tokens. It cannot change budgets or credentials.
+
+![Copilot settings](../images/copilot-settings-insights-en.png)

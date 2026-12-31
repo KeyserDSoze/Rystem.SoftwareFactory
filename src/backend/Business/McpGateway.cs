@@ -19,6 +19,9 @@ public sealed class McpGateway(Copilot copilot)
 
     private static object Description(CopilotTool tool)
     {
+        if (tool.Id == "ai_usage_insights")
+            return new { name = tool.Id, description = tool.Description, inputSchema = Copilot.ToolSchema(tool),
+                annotations = new { readOnlyHint = true, destructiveHint = false } };
         var properties = new Dictionary<string, object>();
         var required = new List<string>();
         if (tool.Scope is "project" or "quality")

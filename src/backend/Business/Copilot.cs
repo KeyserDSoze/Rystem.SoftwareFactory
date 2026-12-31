@@ -96,6 +96,9 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         new("team_preset_catalog", "settings", "List global team presets, defaults and role IDs. Pass id for a preset's full definition and effective profile. Optional kind and offset filter the list.", "{}"),
         new("propose_team_presets", "settings", "Propose global team preset changes. Upsert replaces each named preset in full. Remove IDs explicitly. Defaults patch activities, with null clearing a default. Read each preset by id before replacing it. Override fields include creatorRoleId, reviewerRoleIds, projectManagerRoleId, maxRounds, minimumScore, criteriaTargets, minimumReviewerAverage, minimumReviewerVotes, consultantRoleIds, maxResearchRequests, acceptance and budget.",
             "{\"upsert\":[{\"id\":\"fast\",\"name\":\"Fast\",\"kind\":\"design\",\"baseId\":\"standard\",\"overrides\":{\"maxRounds\":1}}],\"removeIds\":[],\"defaults\":{\"design\":\"fast\"}}", true),
+        new("app_settings", "settings", "Read a safe application settings summary without credentials, endpoints or secret identifiers.", "{}"),
+        new("ai_usage_insights", "settings", "Summarize retained AI usage and estimated costs. Period month or all, groupBy task, model or day, optional task and integrationId filters. Page with offset and limit.",
+            """{"period":"month","groupBy":"task","offset":0,"limit":20}"""),
         new("ai_routing", "settings", "Read AI task routes, active role overrides and safe integration metadata. Filter by task or integrationId. Page integrations with offset and role overrides with roleOffset. Use before proposing routes.", "{\"task\":\"analysis\",\"offset\":0,\"roleOffset\":0}"),
         new("team_plan", "settings", "Read configured roles, squads and task assignments without credentials.", "{}"),
         new("propose_platforms", "project", "Propose a supported platform selection before scaffolding.",
@@ -196,6 +199,12 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
                 return (Encode(ReadTeamPresetCatalog(catalog, args)), null);
             case "propose_team_presets":
                 return await ProposeTeamPresets(args, ct);
+            case "app_settings":
+                if (args.ValueKind != JsonValueKind.Object || args.EnumerateObject().Any())
+                    throw new DomainException("Invalid settings summary arguments.");
+                return (Encode(CopilotSettingsInsights.Settings(await factory.Settings(ct))), null);
+            case "ai_usage_insights":
+                return (Encode(await new CopilotSettingsInsights(store).Usage(args, DateTimeOffset.UtcNow, ct)), null);
             case "ai_routing":
                 return (Encode(ReadAiRouting(await factory.Settings(ct), args)), null);
             case "team_plan":
@@ -658,7 +667,7 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         return ("Update global team presets and defaults", proposal.Id);
     }
 
-    private static JsonElement ToolSchema(CopilotTool tool)
+    internal static JsonElement ToolSchema(CopilotTool tool)
     {
         if (tool.Id == "propose_autopilot_preferences")
             return JsonSerializer.SerializeToElement(new { type = "object", properties = new {
@@ -692,6 +701,13 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
             return JsonSerializer.SerializeToElement(new { type = "object", properties = new {
                 topic = new { type = "string" }, decision = new { type = "string", @enum = new[] { "accepted", "rejected", "open" } },
                 reason = new { type = "string" } }, required = new[] { "topic", "decision", "reason" }, additionalProperties = false }, Json);
+        if (tool.Id == "ai_usage_insights")
+            return JsonSerializer.SerializeToElement(new { type = "object", properties = new {
+                period = new { type = "string", @enum = new[] { "month", "all" } },
+                groupBy = new { type = "string", @enum = new[] { "task", "model", "day" } },
+                task = new { type = "string", maxLength = 200 }, integrationId = new { type = "string", maxLength = 200 },
+                offset = new { type = "integer", minimum = 0 }, limit = new { type = "integer", minimum = 1, maximum = 50 }
+            }, additionalProperties = false }, Json);
         if (tool.Id == "ai_routing")
             return JsonSerializer.SerializeToElement(new { type = "object", properties = new
             {

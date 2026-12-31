@@ -14,7 +14,7 @@ public sealed class CopilotToolDirectory
         ["project"] = ["project", "progetto", "design", "disegno", "features", "funzionalità", "files", "file", "codice", "autopilot", "annotations", "comments", "commenti", "annotazioni", "review", "stakeholders", "personas", "utenti", "stakeholder", "portatori", "guidance", "guida", "istruzioni", "preset", "squadre"],
         ["suites"] = ["suites", "suite", "gruppi"],
         ["quality"] = ["quality", "qualità", "tests", "test", "verification", "verifica", "copertura"],
-        ["settings"] = ["settings", "impostazioni", "routes", "routing", "modelli", "models"],
+        ["settings"] = ["settings", "impostazioni", "routes", "routing", "modelli", "models", "costs", "costi", "usage", "consumi", "budget"],
         ["teams"] = ["teams", "team", "squad", "squadra", "ruoli", "roles", "analisti", "preset", "defaults"]
     };
     private readonly CopilotTool[] allowed;
