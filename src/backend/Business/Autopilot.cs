@@ -15,10 +15,48 @@ public sealed record AutopilotSession(Guid ProjectId, string Status, int Repairs
 }
 public sealed record AutopilotPlanStep(string Task, string[] Roles, int Rounds, int Calls);
 
+public sealed record AutopilotOptions([property: JsonRequired] int MaxRepairs, [property: JsonRequired] int MaxAiCalls,
+    [property: JsonRequired] bool AutoApproveDesign, [property: JsonRequired] bool AutoApproveScaffold,
+    [property: JsonRequired] bool AutoApplyTeamWork, [property: JsonRequired] string ChoiceMode)
+{
+    public static AutopilotOptions Default => new(2, 100, true, true, true, "off");
+
+    public void Validate()
+    {
+        if (MaxRepairs is < 0 or > 5) throw new DomainException("Choose between zero and five repairs.");
+        if (MaxAiCalls is < 1 or > 1000) throw new DomainException("Choose between one and 1000 AI calls.");
+        if (ChoiceMode is not ("off" or "before-apply" or "loop"))
+            throw new DomainException("Invalid project choice mode.");
+    }
+}
+
 public sealed class Autopilot(IDocumentStore store, FactoryService factory, VerificationQueue queue, ProjectWorkflow? work = null)
 {
     public Task<Stored<AutopilotSession>?> Get(Guid id, CancellationToken ct) =>
         store.Get<AutopilotSession>("autopilot", id.ToString(), ct);
+
+    public async Task<Stored<AutopilotOptions>> Preferences(Guid id, CancellationToken ct)
+    {
+        await factory.Project(id, ct);
+        return await store.Get<AutopilotOptions>("autopilot-preferences", id.ToString(), ct)
+            ?? new(AutopilotOptions.Default, 0);
+    }
+
+    public async Task<Stored<AutopilotOptions>> SavePreferences(Guid id, AutopilotOptions value, long revision, CancellationToken ct)
+    {
+        await factory.Project(id, ct);
+        if (value is null || revision < 0) throw new DomainException("Invalid autopilot preferences.");
+        value.Validate();
+        var next = await store.Save("autopilot-preferences", id.ToString(), value, revision, ct);
+        return new(value, next);
+    }
+
+    public async Task<AutopilotSession> StartWithPreferences(Guid id, CancellationToken ct)
+    {
+        var options = (await Preferences(id, ct)).Value;
+        return await Start(id, options.MaxRepairs, ct, options.MaxAiCalls, options.AutoApproveDesign,
+            options.AutoApproveScaffold, true, options.AutoApplyTeamWork, options.ChoiceMode);
+    }
 
     public async Task<AutopilotSession> Start(Guid id, int maxRepairs, CancellationToken ct, int maxAiCalls = 100,
         bool autoApproveDesign = true, bool autoApproveScaffold = true, bool useTeamWorkflow = false, bool autoApplyTeamWork = true,
@@ -26,8 +64,7 @@ public sealed class Autopilot(IDocumentStore store, FactoryService factory, Veri
     {
         if (choiceMode is not ("off" or "before-apply" or "loop") || (!useTeamWorkflow && choiceMode != "off"))
             throw new DomainException("Project choices require the project team workflow.");
-        if (maxRepairs is < 0 or > 5) throw new DomainException("Choose between zero and five repairs.");
-        if (maxAiCalls is < 1 or > 1000) throw new DomainException("Choose between one and 1000 AI calls.");
+        new AutopilotOptions(maxRepairs, maxAiCalls, autoApproveDesign, autoApproveScaffold, autoApplyTeamWork, choiceMode).Validate();
         var project = await factory.Project(id, ct);
         if (project.Value.Stage == ProjectStage.Reviewed) throw new DomainException("This project is already reviewed.");
         var current = await Get(id, ct);

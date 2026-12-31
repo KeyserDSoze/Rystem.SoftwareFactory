@@ -315,3 +315,12 @@ La ricerca pubblica mostra l’ordine dei provider prima di inviare la query.
 Un errore recuperabile può inviare la stessa query al provider successivo.
 Controlla che la query non contenga dati riservati. I risultati indicano il
 provider. Il server deve abilitare esplicitamente Tavily con la sua chiave.
+
+## Preferenze Autopilot salvate
+
+Imposta le opzioni nel flusso di lavoro e salva le preferenze Autopilot.
+Ricarica le preferenze per scartare le modifiche locali. Copilot può proporre
+modifiche da approvare. Le sessioni esistenti conservano le proprie opzioni.
+L’avvio usa i valori visualizzati, comprese le modifiche non salvate.
+
+![Preferenze Autopilot](../images/autopilot-preferences-it.png)

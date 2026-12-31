@@ -207,6 +207,11 @@ api.MapGet("/projects/{id:guid}/autopilot", async (Guid id, Autopilot pilot, Can
 api.MapPost("/projects/{id:guid}/autopilot/start", (Guid id, AutopilotStart r, Autopilot pilot, CancellationToken ct) =>
     pilot.Start(id, r.MaxRepairs, ct, r.MaxAiCalls, r.AutoApproveDesign, r.AutoApproveScaffold, r.UseTeamWorkflow, r.AutoApplyTeamWork, r.ChoiceMode));
 api.MapGet("/projects/{id:guid}/autopilot/plan", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Plan(id, ct));
+api.MapGet("/projects/{id:guid}/autopilot/preferences", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Preferences(id, ct));
+api.MapPut("/projects/{id:guid}/autopilot/preferences", (Guid id, AutopilotPreferencesRequest r, Autopilot pilot, CancellationToken ct) =>
+    pilot.SavePreferences(id, r.Value, r.Revision, ct));
+api.MapPost("/projects/{id:guid}/autopilot/start-saved", (Guid id, Autopilot pilot, CancellationToken ct) =>
+    pilot.StartWithPreferences(id, ct));
 api.MapPost("/projects/{id:guid}/autopilot/stop", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Stop(id, ct));
 api.MapPost("/projects/{id:guid}/autopilot/resume", (Guid id, Autopilot pilot, CancellationToken ct) => pilot.Resume(id, ct));
 api.MapGet("/projects/{id:guid}/feature-plan", async (Guid id, FactoryService s, CancellationToken ct) =>
@@ -407,6 +412,10 @@ api.MapPost("/copilot/stakeholder-proposals/{id:guid}/decide", (Guid id, Copilot
 api.MapGet("/projects/{id:guid}/guidance-proposals", (Guid id, Copilot c, CancellationToken ct) => c.GuidanceProposals(id, ct));
 api.MapPost("/copilot/guidance-proposals/{id:guid}/decide", (Guid id, CopilotDecision r, Copilot c, CancellationToken ct) =>
     c.DecideGuidance(id, r.Undo, r.Reject, ct));
+api.MapGet("/projects/{id:guid}/autopilot-preferences-proposals", (Guid id, Copilot c, CancellationToken ct) =>
+    c.AutopilotPreferencesProposals(id, ct));
+api.MapPost("/copilot/autopilot-preferences-proposals/{id:guid}/decide", (Guid id, CopilotDecision r, Copilot c, CancellationToken ct) =>
+    c.DecideAutopilotPreferences(id, r.Undo, r.Reject, ct));
 api.MapGet("/copilot/team-proposals", (Copilot c, CancellationToken ct) => c.TeamProposals(ct));
 api.MapPost("/copilot/team-proposals/{id:guid}/decide", (Guid id, CopilotDecision r, Copilot c, CancellationToken ct) =>
     c.DecideTeam(id, r.Undo, r.Reject, ct));
@@ -556,6 +565,7 @@ public sealed record ProjectChoicesRequest(long Revision, ProjectChoiceSelection
 public sealed record ProjectWorkFork(long Revision, int Round, string? Candidate);
 public sealed record DecisionRequest(string Topic, string Decision, string Reason);
 public sealed record GuidanceRequest(string Text, long Revision);
+public sealed record AutopilotPreferencesRequest(AutopilotOptions Value, long Revision);
 
 public sealed record ResearchSearchRequest(string Query, string[]? Providers = null);
 public sealed record AiRetentionPreviewRequest(int Days);

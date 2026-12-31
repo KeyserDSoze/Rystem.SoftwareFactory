@@ -25,6 +25,10 @@ import { apiBase, normalizeApiBase, defaultSettings, download, request, tasks, t
 
 type View = 'projects' | 'suites' | 'quality' | 'settings' | 'teams';
 type Lang = 'en' | 'it';
+type AutopilotOptions = { maxRepairs: number; maxAiCalls: number; autoApproveDesign: boolean;
+  autoApproveScaffold: boolean; autoApplyTeamWork: boolean; choiceMode: string };
+const initialAutopilotOptions: AutopilotOptions = { maxRepairs: 2, maxAiCalls: 100, autoApproveDesign: true,
+  autoApproveScaffold: true, autoApplyTeamWork: true, choiceMode: 'off' };
 const words = {
   en: {
     workspace: 'Workspace', projects: 'Projects', suites: 'Software suites', quality: 'Quality & tests', settings: 'Settings', teams: 'AI teams',
@@ -153,6 +157,8 @@ export default function App() {
   const [autoScaffold, setAutoScaffold] = useState(true);
   const [autoTeamWork, setAutoTeamWork] = useState(true);
   const [choiceMode, setChoiceMode] = useState('off');
+  const [pilotPreferences, setPilotPreferences] = useState<Stored<AutopilotOptions> | null>(null);
+  const [pilotPreferencesChanged, setPilotPreferencesChanged] = useState(false);
   const [workSelection, setWorkSelection] = useState('');
   const [plan, setPlan] = useState<PlanStep[]>([]);
   const [settings, setSettings] = useState<Stored<Settings>>({ value: structuredClone(defaultSettings), revision: 0 });
@@ -233,6 +239,41 @@ export default function App() {
     setSelected(p); setJobs(j); setProjects(old => old.map(x => x.value.id === id ? p : x));
   });
   const selectedId = selected?.value.id;
+  const setPilotOptions = (value: AutopilotOptions) => {
+    setMaxRepairs(value.maxRepairs); setMaxAiCalls(value.maxAiCalls); setAutoDesign(value.autoApproveDesign);
+    setAutoScaffold(value.autoApproveScaffold); setAutoTeamWork(value.autoApplyTeamWork); setChoiceMode(value.choiceMode);
+  };
+  useEffect(() => {
+    setPilotPreferences(null); setPilotPreferencesChanged(false); setPilotOptions(initialAutopilotOptions);
+    if (!selectedId || !connected) return;
+    let active = true;
+    void request<Stored<AutopilotOptions>>('/projects/' + selectedId + '/autopilot/preferences').then(p => {
+      if (active && p?.value && typeof p.value.maxAiCalls === 'number') { setPilotPreferences(p); setPilotOptions(p.value); }
+    }).catch(e => { if (active) setError(e instanceof Error ? e.message : 'Preferences unavailable.'); });
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === selectedId) setPilotPreferencesChanged(true);
+    };
+    window.addEventListener('factory-autopilot-preferences-changed', changed);
+    return () => { active = false; window.removeEventListener('factory-autopilot-preferences-changed', changed); };
+  }, [selectedId, connected]);
+  const savePilotPreferences = () => {
+    if (!selectedId || !pilotPreferences) return;
+    void perform(async () => {
+      const value: AutopilotOptions = { maxRepairs, maxAiCalls, autoApproveDesign: autoDesign,
+        autoApproveScaffold: autoScaffold, autoApplyTeamWork: autoTeamWork, choiceMode };
+      const saved = await request<Stored<AutopilotOptions>>('/projects/' + selectedId + '/autopilot/preferences',
+        'PUT', { value, revision: pilotPreferences.revision });
+      setPilotPreferences(saved); setPilotPreferencesChanged(false);
+      setNotice(lang === 'it' ? 'Preferenze Autopilot salvate.' : 'Autopilot defaults saved.');
+    });
+  };
+  const reloadPilotPreferences = () => {
+    if (!selectedId || !window.confirm(lang === 'it' ? 'Scartare le modifiche locali e ricaricare?' : 'Discard local changes and reload?')) return;
+    void perform(async () => {
+      const saved = await request<Stored<AutopilotOptions>>('/projects/' + selectedId + '/autopilot/preferences');
+      setPilotPreferences(saved); setPilotOptions(saved.value); setPilotPreferencesChanged(false);
+    });
+  };
   useEffect(() => {
     if (!selectedId || autopilot?.status !== 'running') return;
     const timer = window.setInterval(() => {
@@ -352,11 +393,16 @@ export default function App() {
                 <label className="check-label"><input type="checkbox" checked={autoScaffold} onChange={e => setAutoScaffold(e.target.checked)}/>{lang === 'it' ? 'Approva struttura automaticamente' : 'Auto-approve scaffold'}</label>
                 <label className="check-label"><input type="checkbox" checked={autoTeamWork} onChange={e => setAutoTeamWork(e.target.checked)}/>{lang === 'it' ? 'Applica le proposte approvate dal capo progetto' : 'Apply proposals approved by the project manager'}</label>
                 <label>{lang === 'it' ? 'Scelte utente' : 'User choices'}
-                  <select className="ui-input" value={choiceMode} onChange={e => setChoiceMode(e.target.value)}>
+                  <select className="ui-input" aria-label={lang === 'it' ? 'Scelte Autopilot' : 'Autopilot user choices'} value={choiceMode} onChange={e => setChoiceMode(e.target.value)}>
                     <option value="off">{lang === 'it' ? 'Automatiche' : 'Automatic'}</option>
                     <option value="before-apply">{lang === 'it' ? 'Prima di applicare' : 'Before applying'}</option>
                     <option value="loop">{lang === 'it' ? 'A ogni ciclo' : 'Each review round'}</option>
                   </select></label>
+                <Button variant="secondary" disabled={busy || !pilotPreferences} onClick={savePilotPreferences}>
+                  {lang === 'it' ? 'Salva preferenze Autopilot' : 'Save autopilot defaults'}</Button>
+                <Button variant="ghost" disabled={busy || !pilotPreferences} onClick={reloadPilotPreferences}>
+                  {lang === 'it' ? 'Ricarica preferenze' : 'Reload defaults'}</Button>
+                {pilotPreferencesChanged && <span role="status">{lang === 'it' ? 'Preferenze aggiornate da Copilot. Ricarica per vederle.' : 'Copilot updated the defaults. Reload to review them.'}</span>}
               </>}
               <Button variant="secondary" disabled={busy} onClick={toggleAutopilot}>
                 {autopilot?.status === 'running' || autopilot?.status === 'waiting' ? 'Stop automatic mode' : 'Start full autopilot'}

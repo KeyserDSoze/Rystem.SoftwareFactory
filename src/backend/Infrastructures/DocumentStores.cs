@@ -88,7 +88,8 @@ public sealed class MemoryDocumentStore : IDocumentStore, IAiHistoryStore
         lock (documents)
         {
             if (updates.Select(u => (u.Kind ?? kind, u.Id)).Distinct().Count() != updates.Length ||
-                updates.Any(u => u.Revision <= 0 || !documents.TryGetValue((u.Kind ?? kind, u.Id), out var entry) || entry.Revision != u.Revision))
+                updates.Any(u => u.Revision < 0 ||
+                    (documents.TryGetValue((u.Kind ?? kind, u.Id), out var entry) ? entry.Revision : 0) != u.Revision))
                 throw new ConcurrencyException();
             var serialized = updates.Select(u => (Kind: u.Kind ?? kind, u.Id, Json: JsonSerializer.Serialize(u.Value, Json), Revision: checked(u.Revision + 1))).ToArray();
             foreach (var u in serialized) documents[(u.Kind, u.Id)] = (u.Json, u.Revision);
@@ -285,20 +286,21 @@ public sealed class PostgresDocumentStore(NpgsqlDataSource dataSource) : IDocume
     }
     public async Task SaveMany<T>(string kind, DocumentUpdate<T>[] updates, CancellationToken ct)
     {
-        if (updates.Select(u => (u.Kind ?? kind, u.Id)).Distinct().Count() != updates.Length || updates.Any(u => u.Revision <= 0))
+        if (updates.Select(u => (u.Kind ?? kind, u.Id)).Distinct().Count() != updates.Length || updates.Any(u => u.Revision < 0))
             throw new ConcurrencyException();
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         // Consistent lock order prevents two overlapping batches from deadlocking.
         foreach (var u in updates.OrderBy(u => u.Kind ?? kind, StringComparer.Ordinal).ThenBy(u => u.Id, StringComparer.Ordinal))
         {
-            await using var cmd = new NpgsqlCommand(
-                "UPDATE factory_documents SET payload=CAST(@payload AS jsonb), revision=revision+1 WHERE kind=@kind AND id=@id AND revision=@revision",
-                connection, transaction);
+            var sql = u.Revision == 0
+                ? "INSERT INTO factory_documents(kind,id,revision,payload) VALUES (@kind,@id,1,CAST(@payload AS jsonb)) ON CONFLICT DO NOTHING"
+                : "UPDATE factory_documents SET payload=CAST(@payload AS jsonb), revision=revision+1 WHERE kind=@kind AND id=@id AND revision=@revision";
+            await using var cmd = new NpgsqlCommand(sql, connection, transaction);
             cmd.Parameters.AddWithValue("kind", u.Kind ?? kind);
             cmd.Parameters.AddWithValue("id", u.Id);
             cmd.Parameters.AddWithValue("payload", JsonSerializer.Serialize(u.Value, Json));
-            cmd.Parameters.AddWithValue("revision", u.Revision);
+            if (u.Revision != 0) cmd.Parameters.AddWithValue("revision", u.Revision);
             if (await cmd.ExecuteNonQueryAsync(ct) != 1) throw new ConcurrencyException();
         }
         await transaction.CommitAsync(ct);

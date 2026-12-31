@@ -21,7 +21,7 @@ editing tools for each reference page.
 | brainstormer | Project team | Brainstorm roles and runs |
 | researchers | Project | Research notes and sources |
 | auditors, audit | Quality | Verification results |
-| autopilot | Project | Autopilot status |
+| autopilot | Project | Autopilot status, plan and saved defaults |
 | research | Project | Research notes |
 | app-state | Settings | Routing reader and proposals available. Other settings editors remain open |
 | team-hub | Teams | Role and squad plans and routing reader |
@@ -63,3 +63,8 @@ Project Copilot also exposes `version_review` and
 paths or file excerpts. The proposal requests a paid implementation-model
 response and requires human approval. Read-only MCP exposes the reader only.
 See [version review](version-review.md) for limits and verification gates.
+
+Project Copilot also exposes `autopilot_preferences` and
+`propose_autopilot_preferences`. These read and propose defaults for future
+sessions. The preview supports approval, rejection and revision-checked undo.
+See [project autopilot defaults](autopilot-preferences.md).

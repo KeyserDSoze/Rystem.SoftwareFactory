@@ -20,6 +20,8 @@ type StakeholderProposal = { id: string; projectId: string; status: string; base
 type DecisionProposal = { id: string; projectId: string; status: string; topic: string; decision: string; reason: string };
 type GuidanceProposal = { id: string; projectId: string; status: string; baseRevision: number;
   before: { text: string }; after: { text: string } };
+type AutopilotPreferencesProposal = { id: string; projectId: string; status: string; baseRevision: number;
+  before: Record<string, unknown>; after: Record<string, unknown> };
 type TeamProposal = { id: string; status: string; beforeRoles: unknown[]; afterRoles: unknown[];
   beforeSquads: unknown[]; afterSquads: unknown[]; beforeRoutes?: unknown; afterRoutes?: unknown;
   beforePresets?: unknown; afterPresets?: unknown; beforeDefaults?: unknown; afterDefaults?: unknown };
@@ -47,6 +49,7 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
   const [stakeholderProposals, setStakeholderProposals] = useState<StakeholderProposal[]>([]);
   const [decisionProposals, setDecisionProposals] = useState<DecisionProposal[]>([]);
   const [guidanceProposals, setGuidanceProposals] = useState<GuidanceProposal[]>([]);
+  const [pilotProposals, setPilotProposals] = useState<AutopilotPreferencesProposal[]>([]);
   const [teams, setTeams] = useState<TeamProposal[]>([]);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [message, setMessage] = useState('');
@@ -64,7 +67,7 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
   const decisionLabel = (value: string) => decisionLabels[value] ?? value;
   useEffect(() => {
     let active = true;
-    setSession(null); setSessions([]); setProposals([]); setSelectionProposals([]); setAnnotationProposals([]); setStakeholderProposals([]); setGuidanceProposals([]); setDecisionProposals([]); setTeams([]); setError(''); setMessage('');
+    setSession(null); setSessions([]); setProposals([]); setSelectionProposals([]); setAnnotationProposals([]); setStakeholderProposals([]); setGuidanceProposals([]); setPilotProposals([]); setDecisionProposals([]); setTeams([]); setError(''); setMessage('');
     if (connected) {
       void request<boolean>('/copilot/stream-available').then(x => { if (active) setStreamAvailable(x === true); }).catch(() => {});
       void request<{ suggestionsEn?: string[]; suggestionsIt?: string[] }>('/copilot/pages/' + page)
@@ -90,6 +93,8 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
       .then(p => { if (active) setDecisionProposals(p); }).catch(e => { if (active) setError(String(e.message ?? e)); });
     if (connected && projectId) void request<GuidanceProposal[]>('/projects/' + projectId + '/guidance-proposals')
       .then(p => { if (active) setGuidanceProposals(p); }).catch(e => { if (active) setError(String(e.message ?? e)); });
+    if (connected && projectId) void request<AutopilotPreferencesProposal[]>('/projects/' + projectId + '/autopilot-preferences-proposals')
+      .then(p => { if (active && Array.isArray(p)) setPilotProposals(p); }).catch(e => { if (active) setError(String(e.message ?? e)); });
     if (connected && (page === 'settings' || page === 'teams')) void request<TeamProposal[]>('/copilot/team-proposals')
       .then(p => { if (active) setTeams(p); }).catch(e => { if (active) setError(String(e.message ?? e)); });
     return () => { active = false; };
@@ -171,6 +176,17 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
     } catch (e) { setError(e instanceof Error ? e.message : 'Decision failed.'); }
     finally { setBusy(false); }
   };
+  const decidePilot = async (id: string, undo: boolean, reject: boolean) => {
+    setBusy(true); setError('');
+    try {
+      await request('/copilot/autopilot-preferences-proposals/' + id + '/decide', 'POST', { undo, reject });
+      if (projectId) {
+        setPilotProposals(await request<AutopilotPreferencesProposal[]>('/projects/' + projectId + '/autopilot-preferences-proposals'));
+        if (!reject) window.dispatchEvent(new CustomEvent('factory-autopilot-preferences-changed', { detail: projectId }));
+      }
+    } catch (e) { setError(e instanceof Error ? e.message : 'Decision failed.'); }
+    finally { setBusy(false); }
+  };
   const decideTeam = async (id: string, undo: boolean, reject: boolean) => {
     setBusy(true); setError('');
     try {
@@ -202,6 +218,7 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
           const stakeholders = stakeholderProposals.find(p => p.id === m.proposalId);
           const decision = decisionProposals.find(p => p.id === m.proposalId);
           const guidance = guidanceProposals.find(p => p.id === m.proposalId);
+          const pilot = pilotProposals.find(p => p.id === m.proposalId);
           return <div key={index} className={'copilot-message ' + m.role}><small>{m.role === 'user' ? tr('You', 'Tu') : 'Copilot'}</small>
             <p>{m.text}</p>{m.tools.length > 0 && <small>{tr('Tools', 'Strumenti')} · {m.tools.join(', ')}</small>}
             {proposal && <div className="proposal"><strong>{proposal.description}</strong><p>{proposal.beforeStage} → {proposal.afterStage}</p>
@@ -270,6 +287,16 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => void decideGuidance(guidance.id, false, true)}>{tr('Reject', 'Rifiuta')}</Button>
               </>}{guidance.status === 'applied' && <Button variant="secondary" size="sm" disabled={busy}
                 onClick={() => void decideGuidance(guidance.id, true, false)}>{tr('Undo', 'Annulla')}</Button>}<small>{guidance.status}</small></div>
+            </div>}
+            {pilot && <div className="proposal"><strong>{tr('Update autopilot defaults', 'Aggiorna preferenze Autopilot')}</strong>
+              <details><summary>{tr('Preview changes', 'Anteprima modifiche')}</summary>
+                <p>{tr('Before', 'Prima')}</p><pre>{JSON.stringify(pilot.before, null, 2)}</pre>
+                <p>{tr('After', 'Dopo')}</p><pre>{JSON.stringify(pilot.after, null, 2)}</pre></details>
+              <div className="action-row">{pilot.status === 'pending' && <>
+                <Button size="sm" disabled={busy} onClick={() => void decidePilot(pilot.id, false, false)}>{tr('Apply', 'Applica')}</Button>
+                <Button variant="secondary" size="sm" disabled={busy} onClick={() => void decidePilot(pilot.id, false, true)}>{tr('Reject', 'Rifiuta')}</Button>
+              </>}{pilot.status === 'applied' && <Button variant="secondary" size="sm" disabled={busy}
+                onClick={() => void decidePilot(pilot.id, true, false)}>{tr('Undo', 'Annulla')}</Button>}<small>{decisionLabel(pilot.status)}</small></div>
             </div>}
             {team && <div className="proposal"><strong>{tr('Update team settings', 'Aggiorna impostazioni del team')}</strong>
               <details><summary>{tr('Preview changes', 'Anteprima modifiche')}</summary><pre>{JSON.stringify(teamChanges(team), null, 2)}</pre></details>

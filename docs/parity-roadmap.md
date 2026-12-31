@@ -10,7 +10,7 @@ scope estimates, not a calendar commitment.
 
 | Priority | Work | Evidence needed to close |
 | --- | --- | --- |
-| 1 | Compare project team, brainstorming and autopilot modes with the reference presets and decisions | Before-apply, per-round choices and live project guidance implemented at step boundaries. Cooperative interruption implemented. Compare remaining modes and live cancellation |
+| 1 | Compare project team, brainstorming and autopilot modes with the reference presets and decisions | Before-apply, per-round choices and live project guidance implemented at step boundaries. Cooperative interruption and saved project defaults implemented. Compare remaining modes and live cancellation |
 | 2 | Compare Copilot page handlers and contextual tools | Page mapping, scoped discovery, guidance, stakeholder personas, team selection, global preset tools, filtered artifact annotation batches, AI routing and review insight readers implemented. Complete remaining dedicated state readers and editors, test tool scope and undo |
 | 3 | Complete research, version comparison and context behavior | Excerpt checks implemented with human approval. Search provider fallback is implemented. Verify live providers, source reliability and model-specific token handling. Selected revision comparison and single-file regeneration implemented |
 | 4 | Complete checkpoint and AI routing traces | Chat occurrences, attempts and concurrent requests covered. Streaming fallback before output and embedding traces implemented. Expired trace recovery and manual guarded retention implemented. Verify legacy trace boundaries and retention at production scale |

@@ -309,3 +309,12 @@ The public source search shows the configured provider order before sending a
 query. A recoverable failure can send the same query to the next provider.
 Review the query for private information. Results show their search provider.
 The server must explicitly enable Tavily and its key for fallback.
+
+## Saved autopilot defaults
+
+Set the options in Workflow and select Save autopilot defaults. Reload defaults
+to discard local edits and load the saved values. Copilot can propose changes
+for approval. Existing sessions keep their original options. Starting uses
+the displayed values, including unsaved edits.
+
+![Autopilot defaults](../images/autopilot-preferences-en.png)

@@ -14,6 +14,8 @@ public sealed record CopilotProposal(Guid Id, Guid ProjectId, long BaseRevision,
     string? Origin = null, string? OriginPath = null, DateTimeOffset? CreatedAt = null);
 public sealed record GuidanceProposal(Guid Id, Guid ProjectId, long BaseRevision, ProjectGuidance Before,
     ProjectGuidance After, string Status, long? AppliedRevision = null);
+public sealed record AutopilotPreferencesProposal(Guid Id, Guid ProjectId, long BaseRevision, AutopilotOptions Before,
+    AutopilotOptions After, string Status, long? AppliedRevision = null);
 public sealed record AnnotationProposal(Guid Id, Guid ProjectId, long ProjectRevision, AnnotationAnchor Anchor, string Body,
     string Status, Guid? ThreadId = null, long? ThreadRevision = null, string Action = "create",
     string? BeforeStatus = null, string? AfterStatus = null, ArtifactAnnotations.StatusPlan[]? Changes = null, string? Tag = null);
@@ -70,6 +72,9 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
             """{"personas":[{"id":"operator","name":"Operator","role":"Warehouse staff","goals":["Count stock"],"constraints":["Shared terminal"]}]}""", true),
         new("project_guidance", "project", "Read the standing project guidance and its revision.", "{}"),
         new("propose_guidance", "project", "Propose replacement project guidance for user approval. An empty text clears it.", "{\"text\":\"Project preferences\"}", true),
+        new("autopilot_preferences", "project", "Read saved project defaults for future autopilot sessions and their revision.", "{}"),
+        new("propose_autopilot_preferences", "project", "Propose complete defaults for future autopilot sessions for human approval. Does not change a running session. Choice mode is off, before-apply or loop.",
+            """{"maxRepairs":2,"maxAiCalls":100,"autoApproveDesign":true,"autoApproveScaffold":true,"autoApplyTeamWork":true,"choiceMode":"off"}""", true),
         new("autopilot_plan", "project", "Read autopilot task plans, current session options and status.", "{}"),
         new("autopilot_status", "project", "Read the selected project's autopilot status.", "{}"),
         new("search_project", "project", "Search project artifact paths and contents for relevant code or documentation.", "{\"query\":\"words\"}"),
@@ -348,6 +353,16 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
                     session = (await autopilot.Get(id.Value, ct))?.Value }), null);
             case "autopilot_status":
                 return (Encode((await autopilot.Get(id!.Value, ct))?.Value), null);
+            case "autopilot_preferences":
+                return (Encode(await autopilot.Preferences(id!.Value, ct)), null);
+            case "propose_autopilot_preferences":
+                var options = ParseStrict<AutopilotOptions>(args);
+                options.Validate();
+                var preferences = await autopilot.Preferences(id!.Value, ct);
+                var optionsProposal = new AutopilotPreferencesProposal(Guid.NewGuid(), id.Value, preferences.Revision,
+                    preferences.Value, options, "pending");
+                await store.Save("copilot-autopilot-preferences-proposal", optionsProposal.Id.ToString(), optionsProposal, 0, ct);
+                return ("Update defaults for future autopilot sessions", optionsProposal.Id);
             case "search_project":
                 return (Encode(await ProjectWork.Search(id!.Value, RequiredString(args, "query"), ct)), null);
             case "semantic_search":
@@ -644,6 +659,15 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
 
     private static JsonElement ToolSchema(CopilotTool tool)
     {
+        if (tool.Id == "propose_autopilot_preferences")
+            return JsonSerializer.SerializeToElement(new { type = "object", properties = new {
+                maxRepairs = new { type = "integer", minimum = 0, maximum = 5 },
+                maxAiCalls = new { type = "integer", minimum = 1, maximum = 1000 },
+                autoApproveDesign = new { type = "boolean" }, autoApproveScaffold = new { type = "boolean" },
+                autoApplyTeamWork = new { type = "boolean" },
+                choiceMode = new { type = "string", @enum = new[] { "off", "before-apply", "loop" } } },
+                required = new[] { "maxRepairs", "maxAiCalls", "autoApproveDesign", "autoApproveScaffold", "autoApplyTeamWork", "choiceMode" },
+                additionalProperties = false }, Json);
         if (tool.Id == "version_review")
             return JsonSerializer.SerializeToElement(new { type = "object", properties = new {
                 from = new { type = "integer", minimum = 1 }, to = new { type = "integer", minimum = 1 },
@@ -1146,6 +1170,40 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
 
     public Task<ProjectDecisionProposal> DecideProjectDecision(Guid id, bool undo, bool reject, CancellationToken ct) =>
         new ProjectDecisionNotes(store, factory).Decide(id, undo, reject, ct);
+
+    public async Task<AutopilotPreferencesProposal[]> AutopilotPreferencesProposals(Guid projectId, CancellationToken ct)
+    {
+        await factory.Project(projectId, ct);
+        return (await store.List<AutopilotPreferencesProposal>("copilot-autopilot-preferences-proposal", ct))
+            .Select(x => x.Value).Where(x => x.ProjectId == projectId).ToArray();
+    }
+
+    public async Task<Stored<AutopilotOptions>> DecideAutopilotPreferences(Guid id, bool undo, bool reject, CancellationToken ct)
+    {
+        var item = await store.Get<AutopilotPreferencesProposal>("copilot-autopilot-preferences-proposal", id.ToString(), ct)
+            ?? throw new KeyNotFoundException();
+        var proposal = item.Value;
+        if (reject && !undo && proposal.Status == "pending")
+        {
+            await store.Save("copilot-autopilot-preferences-proposal", id.ToString(), proposal with { Status = "rejected" }, item.Revision, ct);
+            return await autopilot.Preferences(proposal.ProjectId, ct);
+        }
+        if (reject || (undo && proposal.Status != "applied") || (!undo && proposal.Status != "pending"))
+            throw new DomainException("This proposal cannot be changed.");
+        var value = undo ? proposal.Before : proposal.After;
+        value.Validate();
+        _ = await autopilot.Preferences(proposal.ProjectId, ct);
+        var revision = undo ? proposal.AppliedRevision!.Value : proposal.BaseRevision;
+        var next = proposal with { Status = undo ? "reverted" : "applied",
+            AppliedRevision = undo ? proposal.AppliedRevision : checked(revision + 1) };
+        // The preference may not exist yet. Commit its creation and the proposal
+        // decision together so a concurrent rejection cannot leave an applied edit.
+        await store.SaveMany<object>("autopilot-preferences", [
+            new(proposal.ProjectId.ToString(), value, revision),
+            new(id.ToString(), next, item.Revision, "copilot-autopilot-preferences-proposal")
+        ], ct);
+        return new(value, checked(revision + 1));
+    }
 
     public async Task<GuidanceProposal[]> GuidanceProposals(Guid projectId, CancellationToken ct)
     {

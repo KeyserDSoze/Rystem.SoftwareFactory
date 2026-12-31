@@ -146,6 +146,27 @@ public sealed class PostgresDocumentStoreTests
     }
 
     [PostgresFact]
+    public async Task BatchCreatesOnlyWhenAbsentAndRollsBackOnConflict()
+    {
+        await using var db = await Database.Create();
+        var store = db.Store;
+        await store.Save("proposals", "p", new Item("pending"), 0, default);
+        await Assert.ThrowsAsync<ConcurrencyException>(() => store.SaveMany<object>("preferences", [
+            new("project", new Item("defaults"), 0),
+            new("p", new Item("applied"), 2, "proposals")
+        ], default));
+        Assert.Null(await store.Get<Item>("preferences", "project", default));
+        await store.SaveMany<object>("preferences", [
+            new("project", new Item("defaults"), 0),
+            new("p", new Item("applied"), 1, "proposals")
+        ], default);
+        await Assert.ThrowsAsync<ConcurrencyException>(() => store.SaveMany<Item>("preferences", [
+            new("project", new Item("other"), 0)
+        ], default));
+        Assert.Equal(new Stored<Item>(new("defaults"), 1), await store.Get<Item>("preferences", "project", default));
+    }
+
+    [PostgresFact]
     public async Task OverlappingTransactionsHaveOneWinnerAndNoPartialUpdates()
     {
         await using var db = await Database.Create();
