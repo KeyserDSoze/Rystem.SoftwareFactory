@@ -33,6 +33,20 @@ public sealed class MemoryDocumentStore : IDocumentStore
             return Task.FromResult(next);
         }
     }
+    public Task SaveMany<T>(string kind, DocumentUpdate<T>[] updates, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        lock (documents)
+        {
+            if (updates.Select(u => (u.Kind ?? kind, u.Id)).Distinct().Count() != updates.Length ||
+                updates.Any(u => u.Revision <= 0 || !documents.TryGetValue((u.Kind ?? kind, u.Id), out var entry) || entry.Revision != u.Revision))
+                throw new ConcurrencyException();
+            var serialized = updates.Select(u => (Kind: u.Kind ?? kind, u.Id, Json: JsonSerializer.Serialize(u.Value, Json), Revision: checked(u.Revision + 1))).ToArray();
+            foreach (var u in serialized) documents[(u.Kind, u.Id)] = (u.Json, u.Revision);
+        }
+        return Task.CompletedTask;
+    }
+
 }
 
 public sealed class PostgresDocumentStore(NpgsqlDataSource dataSource) : IDocumentStore
@@ -85,4 +99,25 @@ public sealed class PostgresDocumentStore(NpgsqlDataSource dataSource) : IDocume
         if (await cmd.ExecuteNonQueryAsync(ct) != 1) throw new ConcurrencyException();
         return expectedRevision + 1;
     }
+    public async Task SaveMany<T>(string kind, DocumentUpdate<T>[] updates, CancellationToken ct)
+    {
+        if (updates.Select(u => (u.Kind ?? kind, u.Id)).Distinct().Count() != updates.Length || updates.Any(u => u.Revision <= 0))
+            throw new ConcurrencyException();
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        // Consistent lock order prevents two overlapping batches from deadlocking.
+        foreach (var u in updates.OrderBy(u => u.Kind ?? kind, StringComparer.Ordinal).ThenBy(u => u.Id, StringComparer.Ordinal))
+        {
+            await using var cmd = new NpgsqlCommand(
+                "UPDATE factory_documents SET payload=CAST(@payload AS jsonb), revision=revision+1 WHERE kind=@kind AND id=@id AND revision=@revision",
+                connection, transaction);
+            cmd.Parameters.AddWithValue("kind", u.Kind ?? kind);
+            cmd.Parameters.AddWithValue("id", u.Id);
+            cmd.Parameters.AddWithValue("payload", JsonSerializer.Serialize(u.Value, Json));
+            cmd.Parameters.AddWithValue("revision", u.Revision);
+            if (await cmd.ExecuteNonQueryAsync(ct) != 1) throw new ConcurrencyException();
+        }
+        await transaction.CommitAsync(ct);
+    }
+
 }

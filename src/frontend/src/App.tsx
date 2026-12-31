@@ -1,3 +1,4 @@
+import { AnnotationBrowser } from './components/AnnotationBrowser';
 import { ArtifactReview } from './components/ArtifactReview';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from './components/ui/button';
@@ -406,7 +407,11 @@ export default function App() {
                 })}>Save design</Button><Button variant="secondary" onClick={() => setDesignEdit(null)}>{t.cancel}</Button></div></>)}
           </Card>}
           <Card className="panel"><h2>{t.evidence}</h2>{jobs.length ? jobs.map(j => <JobEvidence key={j.id} job={j} italian={lang === 'it'}/>) : <p>{t.noEvidence}</p>}</Card>
-          {project.artifacts.length > 0 && <Card className="panel"><h2>{t.artifacts}</h2><select className="ui-input" value={artifactPath} onChange={e => setArtifactPath(e.target.value)}>
+          <AnnotationBrowser key={project.id} projectId={project.id}
+            paths={project.artifacts.map(a => a.path)} italian={lang === 'it'} onArtifact={path => {
+              setArtifactPath(path); document.getElementById('project-artifacts')?.scrollIntoView({ behavior: 'smooth' });
+            }}/>
+          {project.artifacts.length > 0 && <Card id="project-artifacts" className="panel"><h2>{t.artifacts}</h2><select className="ui-input" value={artifactPath} onChange={e => setArtifactPath(e.target.value)}>
             <option value="">{t.select}</option>{project.artifacts.map(a => <option key={a.path}>{a.path}</option>)}</select>
             {artifactPath && project.artifacts.some(a => a.path === artifactPath) &&
               <ArtifactReview key={project.id + ':' + artifactPath} projectId={project.id} projectRevision={selected.revision}

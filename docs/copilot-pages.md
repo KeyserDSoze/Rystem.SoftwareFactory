@@ -25,7 +25,7 @@ editing tools for each reference page.
 | research | Project | Research notes |
 | app-state | Settings | Routing and team settings |
 | team-hub | Teams | Role and squad plans |
-| annotations | Project artifacts | Individual status proposals supported; bulk changes remain open |
+| annotations | Project artifacts | Filtered and bulk status proposals with revision checks |
 | book-settings | Project | Project platforms and brief |
 | network | Project | Feature dependencies and flows |
 | saga | Suites | Suite and project lists |

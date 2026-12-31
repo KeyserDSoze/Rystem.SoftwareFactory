@@ -32,12 +32,23 @@ public sealed record AnnotationMessage(string Author, string Body, DateTimeOffse
 }
 
 public sealed record AnnotationThread(Guid Id, Guid ProjectId, AnnotationAnchor Anchor, AnnotationMessage[] Messages,
-    string Status = "open", bool Withdrawn = false, bool Outdated = false)
+    string Status = "open", bool Withdrawn = false, bool Outdated = false, string Tag = "general")
 {
     public bool Resolved => Status is "handled" or "dismissed";
+    public static string NormalizeTag(string? tag)
+    {
+        if (tag is null) return "general";
+        tag = tag.Trim();
+        if (tag.Length is < 1 or > 64 || tag.Any(char.IsControl))
+            throw new DomainException("A tag must contain 1 to 64 characters.");
+        return tag;
+    }
     public static void ValidateStatus(string status)
     {
         if (status is not ("open" or "later" or "handled" or "dismissed"))
             throw new DomainException("Unknown annotation status.");
     }
 }
+
+public sealed record AnnotationStatusChange(Guid Id, long Revision, string Status);
+public sealed record AnnotationFilter(string? Path, string? Status, string? Tag, int Offset = 0);

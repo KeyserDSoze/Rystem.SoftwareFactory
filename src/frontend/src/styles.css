@@ -169,3 +169,7 @@ input[type=checkbox] { accent-color: var(--primary); }
 .artifact-review .team-card { display: block; }
 .artifact-review .team-card label { margin-top: 12px; }
 .artifact-review .team-card .action-row { margin-top: 10px; }
+
+.annotation-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end; margin-top: 16px; }
+.annotation-row { border-bottom: 1px solid var(--border); padding: 12px 0; }
+.annotation-row .check-label { display: inline-flex; }

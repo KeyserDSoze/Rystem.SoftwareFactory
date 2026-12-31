@@ -306,12 +306,18 @@ api.MapGet("/projects/{id:guid}/decisions", (Guid id, ProjectWorkflow e, Cancell
 api.MapPost("/projects/{id:guid}/decisions", (Guid id, DecisionRequest r, ProjectWorkflow e, CancellationToken ct) =>
     e.Remember(id, r.Topic, r.Decision, r.Reason, ct));
 api.MapGet("/projects/{id:guid}/annotations", (Guid id, string? path, ArtifactAnnotations a, CancellationToken ct) => a.List(id, path, ct));
+api.MapGet("/projects/{id:guid}/annotations/search", (Guid id, string? path, string? status, string? tag, int? offset, ArtifactAnnotations a, CancellationToken ct) =>
+    a.Search(id, new(path, status, tag, offset ?? 0), ct));
+api.MapPost("/projects/{id:guid}/annotations/status-batch", (Guid id, AnnotationBatchRequest r, ArtifactAnnotations a, CancellationToken ct) =>
+    a.SetStatuses(id, r.Changes, ct));
 api.MapPost("/projects/{id:guid}/annotations", (Guid id, AnnotationCreateRequest r, ArtifactAnnotations a, CancellationToken ct) =>
-    a.Create(id, r.ProjectRevision, r.Path, r.Start, r.Quote, r.Body, ct));
+    a.Create(id, r.ProjectRevision, r.Path, r.Start, r.Quote, r.Body, ct, tag: r.Tag));
 api.MapPost("/projects/{id:guid}/annotations/{threadId:guid}/reply", (Guid id, Guid threadId, AnnotationReplyRequest r, ArtifactAnnotations a, CancellationToken ct) =>
     a.Reply(id, threadId, r.Revision, r.Body, ct));
 api.MapPost("/projects/{id:guid}/annotations/{threadId:guid}/resolve", (Guid id, Guid threadId, AnnotationResolveRequest r, ArtifactAnnotations a, CancellationToken ct) =>
     a.Resolve(id, threadId, r.Revision, r.Resolved, ct));
+api.MapPost("/projects/{id:guid}/annotations/{threadId:guid}/tag", (Guid id, Guid threadId, AnnotationTagRequest r, ArtifactAnnotations a, CancellationToken ct) =>
+    a.SetTag(id, threadId, r.Revision, r.Tag, ct));
 api.MapPost("/projects/{id:guid}/annotations/{threadId:guid}/status", (Guid id, Guid threadId, AnnotationStatusRequest r, ArtifactAnnotations a, CancellationToken ct) =>
     a.SetStatus(id, threadId, r.Revision, r.Status, ct));
 api.MapGet("/projects/{id:guid}/annotation-proposals", (Guid id, Copilot c, CancellationToken ct) => c.AnnotationProposals(id, ct));
@@ -539,8 +545,11 @@ public sealed record CapabilityProbeRequest(string IntegrationId, bool TestTools
 
 public sealed record StakeholderRequest(long Revision, StakeholderPersona[] Personas);
 
-public sealed record AnnotationCreateRequest(long ProjectRevision, string Path, int Start, string Quote, string Body);
+public sealed record AnnotationCreateRequest(long ProjectRevision, string Path, int Start, string Quote, string Body, string? Tag = null);
 public sealed record AnnotationReplyRequest(long Revision, string Body);
 public sealed record AnnotationResolveRequest(long Revision, bool Resolved);
 
 public sealed record AnnotationStatusRequest(long Revision, string Status);
+
+public sealed record AnnotationBatchRequest(AnnotationStatusChange[] Changes);
+public sealed record AnnotationTagRequest(long Revision, string Tag);

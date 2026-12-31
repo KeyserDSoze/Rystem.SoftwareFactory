@@ -146,5 +146,7 @@ Copilot can also propose changing one thread's status to open, later, handled
 or dismissed. Apply and undo check the thread revision. A reply or another
 status change prevents undo of an older proposal.
 
-Bulk status changes and tag filters are not yet available. Copilot reads up to
-eight threads per request. Use the artifact editor to inspect all file threads.
+Copilot can filter by path, status and tag, and page through eight thread
+summaries at a time. Ask for a status change on selected IDs or matching
+threads. Preview every change before approval. Up to 100 threads can be
+updated together. Any intervening edit prevents the whole apply or undo.

@@ -13,7 +13,8 @@ type Proposal = { id: string; description: string; status: string; beforeStage: 
 type TeamSelectionProposal = { id: string; projectId: string; status: string; baseRevision: number;
   before: { presetIds: Record<string, string> }; after: { presetIds: Record<string, string> } };
 type AnnotationProposal = { id: string; projectId: string; status: string; anchor: AnnotationAnchor; body: string;
-  action?: string; beforeStatus?: string | null; afterStatus?: string | null };
+  action?: string; beforeStatus?: string | null; afterStatus?: string | null; tag?: string | null;
+  changes?: { threadId: string; anchor: AnnotationAnchor; tag: string; before: string; after: string }[] | null };
 type StakeholderProposal = { id: string; projectId: string; status: string; baseRevision: number;
   before: { personas: StakeholderPersona[] }; after: { personas: StakeholderPersona[] } };
 type GuidanceProposal = { id: string; projectId: string; status: string; baseRevision: number;
@@ -203,10 +204,15 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
               </>}{selection.status === 'applied' && <Button variant="secondary" size="sm" disabled={busy}
                 onClick={() => void decideSelection(selection.id, true, false)}>{tr('Undo', 'Annulla')}</Button>}<small>{selection.status}</small></div>
             </div>}
-            {annotation && <div className="proposal"><strong>{annotation.action === 'status' ? tr('Update review status', 'Aggiorna stato revisione') :
+            {annotation && <div className="proposal"><strong>{annotation.action === 'batch-status' ? tr('Update review statuses', 'Aggiorna stati revisione') :
+                annotation.action === 'status' ? tr('Update review status', 'Aggiorna stato revisione') :
                 tr('Add artifact review comment', 'Aggiungi commento di revisione')}</strong>
-              <p>{annotation.anchor.path} · {annotation.anchor.start}</p><pre>{annotation.anchor.quote}</pre>
-              {annotation.action === 'status' ? <p>{annotation.beforeStatus} → {annotation.afterStatus}</p> : <p>{annotation.body}</p>}
+              {annotation.action === 'batch-status' ? <details open><summary>{tr('Review changes', 'Rivedi modifiche')} · {annotation.changes?.length}</summary>
+                {annotation.changes?.map(c => <div key={c.threadId}><p>{c.anchor.path} · {c.tag} · {c.before} → {c.after}</p>
+                  <pre>{c.anchor.quote}</pre></div>)}</details> : <>
+                <p>{annotation.anchor.path} · {annotation.anchor.start}</p><pre>{annotation.anchor.quote}</pre>
+                {annotation.action === 'status' ? <p>{annotation.beforeStatus} → {annotation.afterStatus}</p> : <p>{annotation.tag} · {annotation.body}</p>}
+              </>}
               <div className="action-row">{annotation.status === 'pending' && <>
                 <Button size="sm" disabled={busy} onClick={() => void decideAnnotation(annotation.id, false, false)}>{tr('Apply', 'Applica')}</Button>
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => void decideAnnotation(annotation.id, false, true)}>{tr('Reject', 'Rifiuta')}</Button>

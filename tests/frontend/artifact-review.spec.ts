@@ -34,7 +34,7 @@ test('Review selection, reply, resolve and reopen an artifact', async ({ page })
   });
   await page.goto('/');
   await page.getByRole('button', { name: /Inventory/ }).click();
-  await page.locator('select').filter({ has: page.locator('option', { hasText: path }) }).selectOption(path);
+  await page.locator('#project-artifacts select').selectOption(path);
   const source = page.getByLabel('Artifact text');
   await source.evaluate((el: HTMLTextAreaElement) => { el.focus(); el.setSelectionRange(6, 11); });
   await page.getByRole('button', { name: 'Annotate selection' }).click();

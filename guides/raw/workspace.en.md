@@ -221,3 +221,13 @@ Copilot can propose a comment for approval. Undo is available while the
 approved thread has no further changes.
 
 ![Artifact review](../images/artifact-review-en.png)
+
+## Filter and update review threads
+
+Open Project review threads. Filter by artifact, status or tag, then choose
+Select page or Select all matching. Choose a new status and update the
+selection. At most 100 threads can be changed together. A conflicting edit
+leaves the entire batch unchanged. Copilot can propose the same changes for
+review and undo while all affected threads remain unchanged.
+
+![Review batches](../images/annotation-batch-en.png)

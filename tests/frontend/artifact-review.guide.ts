@@ -24,7 +24,7 @@ for (const language of ['en', 'it']) {
     });
     await page.goto('/');
     await page.getByRole('button', { name: /Inventory/ }).click();
-    await page.locator('select').filter({ has: page.locator('option', { hasText: 'src/Stock.cs' }) }).selectOption('src/Stock.cs');
+    await page.locator('#project-artifacts select').selectOption('src/Stock.cs');
     const review = page.locator('.artifact-review');
     await expect(review.getByText(language === 'it' ? 'Verificare gli invarianti' : 'Check invariants')).toBeVisible();
     await review.screenshot({ path: resolve(dir, 'artifact-review-' + language + '.png') });

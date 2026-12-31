@@ -225,3 +225,13 @@ un commento da approvare. Annulla è disponibile finché la discussione
 approvata non viene modificata.
 
 ![Artifact review](../images/artifact-review-it.png)
+
+## Filtrare e aggiornare le discussioni
+
+Apri Discussioni di revisione del progetto. Filtra per artefatto, stato o tag,
+poi scegli Seleziona pagina o Seleziona tutti i risultati. Scegli il nuovo
+stato e aggiorna la selezione. Puoi modificare fino a 100 discussioni insieme.
+Una modifica in conflitto lascia invariato l’intero gruppo. Copilot può
+proporre le stesse modifiche e annullarle finché le discussioni restano invariate.
+
+![Review batches](../images/annotation-batch-it.png)

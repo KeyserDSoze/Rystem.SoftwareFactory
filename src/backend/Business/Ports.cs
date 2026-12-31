@@ -3,12 +3,15 @@ using Factory.Domains;
 namespace Factory.Business;
 
 public sealed record Stored<T>(T Value, long Revision);
+public sealed record DocumentUpdate<T>(string Id, T Value, long Revision, string? Kind = null);
 
 public interface IDocumentStore
 {
     Task<Stored<T>?> Get<T>(string kind, string id, CancellationToken ct);
     Task<Stored<T>[]> List<T>(string kind, CancellationToken ct);
     Task<long> Save<T>(string kind, string id, T value, long expectedRevision, CancellationToken ct);
+    // Updates existing documents atomically. Any stale revision rejects the whole batch.
+    Task SaveMany<T>(string kind, DocumentUpdate<T>[] updates, CancellationToken ct);
 }
 
 public sealed class ConcurrencyException() : Exception("The document changed. Reload and retry.") { }
