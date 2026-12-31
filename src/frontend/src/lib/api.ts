@@ -29,6 +29,7 @@ export type ProjectTeamProfile = { kind: ProjectWorkKind; creatorRoleId: string;
 export type ProjectTeamPatch = Partial<Omit<ProjectTeamProfile, 'kind'>> & { clearReviewerAverage?: boolean; clearAcceptance?: boolean; clearBudget?: boolean };
 export type ProjectTeamPreset = { id: string; name: string; kind: ProjectWorkKind; baseId: string | null; overrides: ProjectTeamPatch };
 export type ProjectTeamSelection = { presetIds: Partial<Record<ProjectWorkKind, string>> };
+export type StakeholderPersona = { id: string; name: string; role: string; goals: string[]; constraints: string[] };
 export type ProjectWorkRun = { id: string; projectId: string; baseRevision: number; kind: ProjectWorkKind; featureId: string | null;
   phase: string; round: number; calls: number; createdAt: string; message: string | null;
   lineup: { creator: { id: string }; reviewers: { id: string }[]; projectManager: { id: string }; maxRounds: number; minimumScore: number; criteriaTargets?: Record<string, number>; minimumReviewerAverage?: number | null; minimumReviewerVotes?: number };
@@ -42,6 +43,7 @@ export type ProjectWorkRun = { id: string; projectId: string; baseRevision: numb
     acceptanceDecision?: { verdict: string; score: number; reason: string } | null }[];
   acceptance?: { reviewers: { id: string }[]; projectManager: { id: string }; maxRounds: number } | null; budget?: WorkBudget | null;
   choiceMode?: string; choiceAnswers?: { round: number; question: string; answer: string; recommended: boolean }[] | null;
+  stakeholderHistory?: { firstCall: number; phase: string; round: number; stakeholders: { revision: number; personas: StakeholderPersona[] } }[] | null;
   guidanceHistory?: { firstCall: number; phase: string; round: number; guidance: { text: string; revision: number } }[] | null };
 export type Decision = { id: string; topic: string; decision: string; reason: string; at: string; runId: string | null };
 export type Autopilot = { projectId: string; status: string; repairs: number; maxRepairs: number; message: string | null;

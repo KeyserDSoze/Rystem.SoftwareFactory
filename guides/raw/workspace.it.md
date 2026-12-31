@@ -203,3 +203,14 @@ la proposta. Annulla è disponibile finché le impostazioni restano invariate.
 Se rimuovi un preset, potrebbe essere necessario aggiornare i progetti.
 
 ![Proposta per i preset globali](../images/copilot-preset-catalog-it.png)
+
+## Stakeholder del progetto
+
+Nell’area della squadra apri Stakeholder del progetto per aggiungere ruoli
+fittizi, obiettivi e vincoli. Salva l’elenco per usarlo dal prossimo passo.
+La cronologia della sessione mostra le revisioni utilizzate. Evita dati
+personali e segreti. Copilot può proporre un nuovo elenco. Apri Anteprima
+modifiche prima di applicare o rifiutare. Annulla è disponibile finché
+l’elenco non viene modificato di nuovo.
+
+![Project stakeholders](../images/project-stakeholders-it.png)

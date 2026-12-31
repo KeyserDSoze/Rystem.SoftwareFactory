@@ -126,3 +126,10 @@ rejecting. Undo requires unchanged settings.
 Validation checks inheritance, roles, thresholds and default references.
 Removing a preset can leave project overrides referencing it. Review those
 projects before starting new work. Existing runs retain their lineup.
+
+## Project stakeholders
+
+On a project, Copilot can read the current fictional stakeholder personas and
+propose a replacement list. Preview the changes, then apply or reject them.
+Undo requires that no later stakeholder edit has been saved. The next work
+step uses the new personas and records the revision in the run history.

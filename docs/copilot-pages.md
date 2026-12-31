@@ -7,7 +7,7 @@ editing tools for each reference page.
 
 | Reference page | Factory context | Remaining difference |
 | --- | --- | --- |
-| readers | Project design | Stakeholder and user persona editor |
+| readers | Project team | Project stakeholder personas, goals and constraints |
 | ghostwriters | Teams | Role instructions and model targets |
 | director | Project team | Project manager decisions and acceptance |
 | evaluation-style | Teams / project team | Review criteria configuration |
@@ -30,7 +30,8 @@ editing tools for each reference page.
 | network | Project | Feature dependencies and flows |
 | saga | Suites | Suite and project lists |
 
-Project context includes dedicated guidance and Autopilot plan readers and a
+Project context includes stakeholder readers and revision-checked proposals,
+as well as dedicated guidance and Autopilot plan readers and a
 revision-checked guidance proposal. Project team selections also have a
 reader and a revision-checked proposal. Settings and teams also expose the
 global preset catalog and validated proposals. Other page-specific editors

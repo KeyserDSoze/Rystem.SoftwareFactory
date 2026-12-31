@@ -11,7 +11,7 @@ scope estimates, not a calendar commitment.
 | Priority | Work | Evidence needed to close |
 | --- | --- | --- |
 | 1 | Compare project team, brainstorming and autopilot modes with the reference presets and decisions | Before-apply, per-round choices and live project guidance implemented at step boundaries. Cooperative interruption implemented. Compare remaining modes and live cancellation |
-| 2 | Compare Copilot page handlers and contextual tools | Page mapping, scoped discovery, guidance, team selection and global preset tools implemented. Complete remaining dedicated state readers and editors, test tool scope and undo |
+| 2 | Compare Copilot page handlers and contextual tools | Page mapping, scoped discovery, guidance, stakeholder personas, team selection and global preset tools implemented. Complete remaining dedicated state readers and editors, test tool scope and undo |
 | 3 | Complete research, version comparison and context behavior | Verify provider fallbacks, source checks, version selection and model-specific token handling |
 | 4 | Complete checkpoint and AI routing traces | Cover request occurrences, attempt history, concurrent execution and streaming fallback |
 | 5 | Verify real installations and integrations | Run on provisioned native hosts and a cluster, validate OAuth, AI providers and Pages with a reachable HTTPS API |

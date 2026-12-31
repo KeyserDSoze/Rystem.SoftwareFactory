@@ -60,6 +60,7 @@ builder.Services.AddHttpClient("github-source", c => c.Timeout = TimeSpan.FromSe
 builder.Services.AddScoped<Autopilot>();
 builder.Services.AddScoped<ProjectWorkflow>();
 builder.Services.AddScoped<ProjectTeamAssignments>();
+builder.Services.AddScoped<ProjectStakeholderService>();
 builder.Services.AddScoped<Copilot>();
 builder.Services.AddScoped<McpGateway>();
 builder.Services.AddScoped<ResearchWorkspace>();
@@ -303,6 +304,9 @@ api.MapPost("/research/{id:guid}/decide", (Guid id, ResearchDecision r, Research
 api.MapGet("/projects/{id:guid}/decisions", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Memory(id, ct));
 api.MapPost("/projects/{id:guid}/decisions", (Guid id, DecisionRequest r, ProjectWorkflow e, CancellationToken ct) =>
     e.Remember(id, r.Topic, r.Decision, r.Reason, ct));
+api.MapGet("/projects/{id:guid}/stakeholders", (Guid id, ProjectStakeholderService s, CancellationToken ct) => s.Get(id, ct));
+api.MapPut("/projects/{id:guid}/stakeholders", (Guid id, StakeholderRequest r, ProjectStakeholderService s, CancellationToken ct) =>
+    s.Save(id, r.Revision, new(r.Personas), ct));
 api.MapGet("/projects/{id:guid}/guidance", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Guidance(id, ct));
 api.MapPut("/projects/{id:guid}/guidance", (Guid id, GuidanceRequest r, ProjectWorkflow e, CancellationToken ct) =>
     e.SaveGuidance(id, r.Text, r.Revision, ct));
@@ -358,6 +362,9 @@ api.MapPost("/copilot/proposals/{id:guid}/decide", (Guid id, CopilotDecision r, 
 api.MapGet("/projects/{id:guid}/team-selection-proposals", (Guid id, Copilot c, CancellationToken ct) => c.TeamSelectionProposals(id, ct));
 api.MapPost("/copilot/team-selection-proposals/{id:guid}/decide", (Guid id, CopilotDecision r, Copilot c, CancellationToken ct) =>
     c.DecideTeamSelection(id, r.Undo, r.Reject, ct));
+api.MapGet("/projects/{id:guid}/stakeholder-proposals", (Guid id, Copilot c, CancellationToken ct) => c.StakeholderProposals(id, ct));
+api.MapPost("/copilot/stakeholder-proposals/{id:guid}/decide", (Guid id, CopilotDecision r, Copilot c, CancellationToken ct) =>
+    c.DecideStakeholders(id, r.Undo, r.Reject, ct));
 api.MapGet("/projects/{id:guid}/guidance-proposals", (Guid id, Copilot c, CancellationToken ct) => c.GuidanceProposals(id, ct));
 api.MapPost("/copilot/guidance-proposals/{id:guid}/decide", (Guid id, CopilotDecision r, Copilot c, CancellationToken ct) =>
     c.DecideGuidance(id, r.Undo, r.Reject, ct));
@@ -516,3 +523,5 @@ public sealed record SemanticSearchRequest(string Query, bool IncludeSuite = fal
 public sealed record IdeaSelectionRequest(long Revision, int[] Indexes);
 
 public sealed record CapabilityProbeRequest(string IntegrationId, bool TestTools);
+
+public sealed record StakeholderRequest(long Revision, StakeholderPersona[] Personas);

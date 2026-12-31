@@ -200,3 +200,14 @@ Undo is available until settings change. Removing a preset may require
 updating project selections.
 
 ![Global preset proposal](../images/copilot-preset-catalog-en.png)
+
+## Project stakeholders
+
+In the project team workspace, open Project stakeholders to add fictional
+roles, goals and constraints. Save the list to use it from the next work
+step. The stakeholder history in a run shows the revisions used. Avoid
+personal data and secrets. Copilot can propose a replacement for approval.
+Expand Preview changes before applying or rejecting it. Undo requires that
+the list has not been edited since.
+
+![Project stakeholders](../images/project-stakeholders-en.png)

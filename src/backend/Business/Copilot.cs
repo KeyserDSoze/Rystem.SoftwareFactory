@@ -13,6 +13,8 @@ public sealed record CopilotProposal(Guid Id, Guid ProjectId, long BaseRevision,
     SoftwareProject After, string Description, string Status, long? AppliedRevision);
 public sealed record GuidanceProposal(Guid Id, Guid ProjectId, long BaseRevision, ProjectGuidance Before,
     ProjectGuidance After, string Status, long? AppliedRevision = null);
+public sealed record StakeholderProposal(Guid Id, Guid ProjectId, long BaseRevision, ProjectStakeholders Before,
+    ProjectStakeholders After, string Status, long? AppliedRevision = null);
 public sealed record TeamSelectionProposal(Guid Id, Guid ProjectId, long BaseRevision, ProjectTeamSelection Before,
     ProjectTeamSelection After, string Status, long? AppliedRevision = null);
 public sealed record TeamProposal(Guid Id, long BaseRevision, FactorySettings Before, FactorySettings After,
@@ -45,6 +47,9 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         new("project_team_selection", "project", "Read project team preset selections, available presets and effective profiles.", "{}"),
         new("propose_project_team", "project", "Propose project team preset selections by activity. Omit an activity to use the global default. An empty map clears all selections.",
             "{\"presetIds\":{\"design\":\"preset-id\"}}", true),
+        new("project_stakeholders", "project", "Read project stakeholder personas, goals and constraints.", "{}"),
+        new("propose_stakeholders", "project", "Propose replacement project stakeholder personas for approval. Use fictional roles and no personal data. An empty list clears them.",
+            """{"personas":[{"id":"operator","name":"Operator","role":"Warehouse staff","goals":["Count stock"],"constraints":["Shared terminal"]}]}""", true),
         new("project_guidance", "project", "Read the standing project guidance and its revision.", "{}"),
         new("propose_guidance", "project", "Propose replacement project guidance for user approval. An empty text clears it.", "{\"text\":\"Project preferences\"}", true),
         new("autopilot_plan", "project", "Read autopilot task plans, current session options and status.", "{}"),
@@ -198,6 +203,17 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
                     previousSelection.Value, proposedSelection, "pending");
                 await store.Save("copilot-team-selection-proposal", selectionProposal.Id.ToString(), selectionProposal, 0, ct);
                 return ("Update project team presets", selectionProposal.Id);
+            case "project_stakeholders":
+                return (Encode(await new ProjectStakeholderService(store, factory).Get(id!.Value, ct)), null);
+            case "propose_stakeholders":
+                var stakeholderValue = ParseStrict<ProjectStakeholders>(args);
+                if (stakeholderValue is null) throw new DomainException("Stakeholders are required.");
+                stakeholderValue.Validate();
+                var currentStakeholders = await new ProjectStakeholderService(store, factory).Get(id!.Value, ct);
+                var stakeholderProposal = new StakeholderProposal(Guid.NewGuid(), id.Value, currentStakeholders.Revision,
+                    currentStakeholders.Value, stakeholderValue, "pending");
+                await store.Save("copilot-stakeholder-proposal", stakeholderProposal.Id.ToString(), stakeholderProposal, 0, ct);
+                return ("Update project stakeholder personas", stakeholderProposal.Id);
             case "project_guidance":
                 return (Encode(await ProjectWork.Guidance(id!.Value, ct)), null);
             case "propose_guidance":
@@ -758,6 +774,32 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         var saved = await assignments.Save(proposal.ProjectId, undo ? proposal.AppliedRevision!.Value : proposal.BaseRevision,
             undo ? proposal.Before : proposal.After, ct);
         await store.Save("copilot-team-selection-proposal", id.ToString(), proposal with { Status = undo ? "reverted" : "applied",
+            AppliedRevision = undo ? proposal.AppliedRevision : saved.Revision }, item.Revision, ct);
+        return saved;
+    }
+
+    public async Task<StakeholderProposal[]> StakeholderProposals(Guid projectId, CancellationToken ct)
+    {
+        await factory.Project(projectId, ct);
+        return (await store.List<StakeholderProposal>("copilot-stakeholder-proposal", ct)).Select(x => x.Value)
+            .Where(x => x.ProjectId == projectId).ToArray();
+    }
+
+    public async Task<Stored<ProjectStakeholders>> DecideStakeholders(Guid id, bool undo, bool reject, CancellationToken ct)
+    {
+        var item = await store.Get<StakeholderProposal>("copilot-stakeholder-proposal", id.ToString(), ct) ?? throw new KeyNotFoundException();
+        var proposal = item.Value;
+        var service = new ProjectStakeholderService(store, factory);
+        if (reject && !undo && proposal.Status == "pending")
+        {
+            await store.Save("copilot-stakeholder-proposal", id.ToString(), proposal with { Status = "rejected" }, item.Revision, ct);
+            return await service.Get(proposal.ProjectId, ct);
+        }
+        if ((undo && proposal.Status != "applied") || (!undo && proposal.Status != "pending"))
+            throw new DomainException("This proposal cannot be changed.");
+        var saved = await service.Save(proposal.ProjectId, undo ? proposal.AppliedRevision!.Value : proposal.BaseRevision,
+            undo ? proposal.Before : proposal.After, ct);
+        await store.Save("copilot-stakeholder-proposal", id.ToString(), proposal with { Status = undo ? "reverted" : "applied",
             AppliedRevision = undo ? proposal.AppliedRevision : saved.Revision }, item.Revision, ct);
         return saved;
     }

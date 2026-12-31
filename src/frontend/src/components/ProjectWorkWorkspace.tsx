@@ -3,6 +3,7 @@ import { request, type Decision, type ProjectWorkKind, type ProjectTeamProfile, 
 import { Button } from './ui/button';
 import { SourceDiscovery, type Source } from './SourceDiscovery';
 import { ProjectTeamSelector } from './ProjectTeamSelector';
+import { ProjectStakeholderEditor } from './ProjectStakeholderEditor';
 import { ProjectGuidanceEditor } from './ProjectGuidanceEditor';
 import { Input, Textarea } from './ui/input';
 
@@ -252,6 +253,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
     <h2>{tr('Project team workspace', 'Area squadra di progetto')}</h2>
     <p>{tr('Create, review and decide on a deliverable. Apply only after inspecting the candidate.', 'Crea, valuta e decidi sul risultato. Applica dopo aver esaminato la proposta.')}</p>
     <ProjectTeamSelector key={project.id} projectId={project.id} italian={italian} onSaved={() => setTeamVersion(v => v + 1)}/>
+    <ProjectStakeholderEditor key={'stakeholders-' + project.id} projectId={project.id} italian={italian}/>
     <ProjectGuidanceEditor key={'guidance-' + project.id} projectId={project.id} italian={italian}/>
     {planError && <p role="alert">{planError}</p>}
     <details><summary>{tr('Team work plan', 'Piano della squadra')}</summary>
@@ -276,6 +278,11 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
     {run && <div className="team-card">
       <strong>{run.value.kind} · {run.value.phase} · {tr('round', 'ciclo')} {run.value.round}</strong>
       <p>{tr('Lead', 'Responsabile')} · {run.value.lineup.creator.id} · {tr('Reviewers', 'Revisori')} · {run.value.lineup.reviewers.map(r => r.id).join(', ')} · {tr('Project manager', 'Capo progetto')} · {run.value.lineup.projectManager.id} · {run.value.calls} AI</p>
+      {!!run.value.stakeholderHistory?.length && <details><summary>{tr('Stakeholder history', 'Cronologia stakeholder')}</summary>
+        {run.value.stakeholderHistory.map(s => <div key={s.firstCall}>
+          <strong>{tr('Revision', 'Revisione')} {s.stakeholders.revision} · {tr('from call', 'dalla chiamata')} {s.firstCall} · {s.phase} · {s.round}</strong>
+          {s.stakeholders.personas.map(p => <p key={p.id}>{p.name} · {p.role} · {p.goals.join(', ')} · {p.constraints.join(', ')}</p>)}
+        </div>)}</details>}
       {!!run.value.guidanceHistory?.length && <details><summary>{tr('Guidance history', 'Cronologia della guida')}</summary>
         {run.value.guidanceHistory.map(g => <div key={g.firstCall}>
           <strong>{tr('Revision', 'Revisione')} {g.guidance.revision} · {tr('from call', 'dalla chiamata')} {g.firstCall} · {g.phase} · {g.round}</strong>
