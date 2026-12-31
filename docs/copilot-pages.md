@@ -32,7 +32,9 @@ editing tools for each reference page.
 
 Project context includes dedicated guidance and Autopilot plan readers and a
 revision-checked guidance proposal. Project team selections also have a
-reader and a revision-checked proposal. Other page-specific editors remain open.
+reader and a revision-checked proposal. Settings and teams also expose the
+global preset catalog and validated proposals. Other page-specific editors
+remain open.
 
 Factory has six Copilot page contracts. Contextual tools are defined in
 `CopilotPages.cs` and filtered by `CopilotToolDirectory.cs`. Project tools

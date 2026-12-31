@@ -21,9 +21,9 @@ public static class CopilotPages
         new("quality", ["verification_results", "project_flows", "feature_plan"],
             ["Explain the latest verification results", "Which flows lack test coverage?"],
             ["Spiega gli ultimi risultati dei test", "Quali flussi non hanno copertura?"]),
-        new("settings", ["team_plan", "propose_routes", "propose_team"], ["Explain the AI routes", "Propose a routing change"],
+        new("settings", ["team_plan", "propose_routes", "propose_team", "team_preset_catalog", "propose_team_presets"], ["Explain the AI routes", "Propose a routing change"],
             ["Spiega i percorsi AI", "Proponi una modifica al routing"]),
-        new("teams", ["team_plan", "propose_team", "propose_routes"], ["Explain the current team lineup", "Propose a new squad"],
+        new("teams", ["team_plan", "propose_team", "propose_routes", "team_preset_catalog", "propose_team_presets"], ["Explain the current team lineup", "Propose a new squad"],
             ["Spiega la squadra attuale", "Proponi una nuova squadra"])
     ];
 

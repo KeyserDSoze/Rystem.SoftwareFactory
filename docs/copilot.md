@@ -112,3 +112,17 @@ default. An empty selection clears all project overrides.
 Changes affect new work runs. Existing runs retain their lineup. A concurrent
 selection edit prevents applying or undoing an older proposal. The project
 selector preserves an unsaved draft and offers a reload.
+
+## Global team preset catalog
+
+On Settings or AI teams, Copilot can read preset definitions, effective
+profiles, defaults and role IDs. The catalog lists 12 summaries per page.
+Ask for an individual preset to read its full definition and effective profile.
+Copilot can propose complete preset upserts,
+explicit removals and changes to individual default activities. A null default
+clears the selection. Preview the changed sections before applying or
+rejecting. Undo requires unchanged settings.
+
+Validation checks inheritance, roles, thresholds and default references.
+Removing a preset can leave project overrides referencing it. Review those
+projects before starting new work. Existing runs retain their lineup.

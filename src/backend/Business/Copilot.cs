@@ -22,7 +22,9 @@ public sealed record ProposalView(Guid Id, string Description, string Status, Pr
     ProjectStage AfterStage, Feature[] BeforeFeatures, Feature[] AfterFeatures, ArtifactChange[] Changes, string[]? BeforePlatforms = null, string[]? AfterPlatforms = null);
 public sealed record TeamProposalView(Guid Id, string Status, RoleProfile[] BeforeRoles, RoleProfile[] AfterRoles,
     SquadProfile[] BeforeSquads, SquadProfile[] AfterSquads, Dictionary<string, RouteTarget[]>? BeforeRoutes = null,
-    Dictionary<string, RouteTarget[]>? AfterRoutes = null);
+    Dictionary<string, RouteTarget[]>? AfterRoutes = null,
+    ProjectTeamPreset[]? BeforePresets = null, ProjectTeamPreset[]? AfterPresets = null,
+    Dictionary<string, string>? BeforeDefaults = null, Dictionary<string, string>? AfterDefaults = null);
 
 public sealed record CopilotStreamEvent(string Kind, string? Text = null, Stored<CopilotSession>? Session = null);
 
@@ -59,6 +61,9 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         new("decision_memory", "project", "Read accepted and rejected project decisions and their reasons.", "{}"),
         new("project_work_runs", "project", "Read work rounds, reviews and decisions for the selected project.", "{}"),
         new("context_budget", "project", "Inspect the bounded project context and estimated token usage.", "{\"query\":\"words\"}"),
+        new("team_preset_catalog", "settings", "List global team presets, defaults and role IDs. Pass id for a preset's full definition and effective profile. Optional kind and offset filter the list.", "{}"),
+        new("propose_team_presets", "settings", "Propose global team preset changes. Upsert replaces each named preset in full. Remove IDs explicitly. Defaults patch activities, with null clearing a default. Read each preset by id before replacing it. Override fields include creatorRoleId, reviewerRoleIds, projectManagerRoleId, maxRounds, minimumScore, criteriaTargets, minimumReviewerAverage, minimumReviewerVotes, consultantRoleIds, maxResearchRequests, acceptance and budget.",
+            "{\"upsert\":[{\"id\":\"fast\",\"name\":\"Fast\",\"kind\":\"design\",\"baseId\":\"standard\",\"overrides\":{\"maxRounds\":1}}],\"removeIds\":[],\"defaults\":{\"design\":\"fast\"}}", true),
         new("team_plan", "settings", "Read configured roles, squads and task assignments without credentials.", "{}"),
         new("propose_platforms", "project", "Propose a supported platform selection before scaffolding.",
             "{\"platforms\":[\"dotnet\",\"react\"]}", true),
@@ -141,6 +146,11 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
             case "list_suites":
                 return (Encode(new { suites = (await factory.Suites(ct)).Select(s => s.Value),
                     projects = (await factory.Projects(ct)).Select(p => new { p.Value.Id, p.Value.Name, p.Value.SuiteId }) }), null);
+            case "team_preset_catalog":
+                var catalog = (await factory.Settings(ct)).Value;
+                return (Encode(ReadTeamPresetCatalog(catalog, args)), null);
+            case "propose_team_presets":
+                return await ProposeTeamPresets(args, ct);
             case "team_plan":
                 var settings = (await factory.Settings(ct)).Value;
                 return (Encode(new { settings.Roles, settings.Squads,
@@ -321,8 +331,86 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
         return Bounded(text, 100000);
     }
 
+    private static object ReadTeamPresetCatalog(FactorySettings settings, JsonElement args)
+    {
+        if (args.ValueKind != JsonValueKind.Object || args.EnumerateObject().Any(p => p.Name is not ("id" or "kind" or "offset")))
+            throw new DomainException("Invalid preset catalog arguments.");
+        string? id = args.TryGetProperty("id", out _) ? RequiredString(args, "id") : null;
+        string? kind = args.TryGetProperty("kind", out _) ? RequiredString(args, "kind") : null;
+        if (kind is not null && !ProjectTeamPresetRules.Kinds.Contains(kind)) throw new DomainException("Unknown activity.");
+        int offset = 0;
+        if (args.TryGetProperty("offset", out var start) && (!start.TryGetInt32(out offset) || offset < 0))
+            throw new DomainException("Invalid catalog offset.");
+        var presets = (settings.ProjectTeamPresets ?? []).Where(p => kind is null || p.Kind == kind).ToArray();
+        if (id is not null)
+        {
+            var preset = presets.FirstOrDefault(p => p.Id == id) ?? throw new DomainException("Preset not found.");
+            return new { preset, effective = ProjectTeamPresetRules.Resolve(settings, preset.Kind, preset.Id) };
+        }
+        const int pageSize = 12;
+        var page = presets.Skip(offset).Take(pageSize).Select(p => new { p.Id, p.Name, p.Kind, p.BaseId });
+        return new { presets = page, total = presets.Length, nextOffset = offset < presets.Length - pageSize ? offset + pageSize : (int?)null,
+            defaults = settings.ProjectTeamDefaults ?? new(), roles = settings.Roles.Select(r => new { r.Id, r.Task }) };
+    }
+
+    private static T ParseStrict<T>(JsonElement element)
+    {
+        var options = new JsonSerializerOptions(Json) { UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow };
+        return element.Deserialize<T>(options) ?? throw new DomainException("Invalid preset arguments.");
+    }
+
+    private async Task<(string Text, Guid? Proposal)> ProposeTeamPresets(JsonElement args, CancellationToken ct)
+    {
+        if (args.ValueKind != JsonValueKind.Object || args.EnumerateObject().Any(p => p.Name is not ("upsert" or "removeIds" or "defaults")))
+            throw new DomainException("Invalid preset arguments.");
+        var upsert = args.TryGetProperty("upsert", out var up) ? ParseStrict<ProjectTeamPreset[]>(up) : [];
+        var remove = args.TryGetProperty("removeIds", out var rm) ? ParseStrict<string[]>(rm) : [];
+        var defaults = args.TryGetProperty("defaults", out var df) ? ParseStrict<Dictionary<string, string?>>(df) : new();
+        if (upsert.Length > 100 || remove.Length > 100 || upsert.Any(p => p is null || string.IsNullOrWhiteSpace(p.Id)) ||
+            remove.Any(string.IsNullOrWhiteSpace) || upsert.Select(p => p.Id).Distinct().Count() != upsert.Length ||
+            remove.Distinct().Count() != remove.Length || upsert.Any(p => remove.Contains(p.Id)) ||
+            defaults.Any(kv => !ProjectTeamPresetRules.Kinds.Contains(kv.Key) || (kv.Value is not null && string.IsNullOrWhiteSpace(kv.Value))) ||
+            upsert.Length + remove.Length + defaults.Count == 0)
+            throw new DomainException("Invalid preset changes.");
+        var current = await factory.Settings(ct);
+        var presets = (current.Value.ProjectTeamPresets ?? []).ToDictionary(p => p.Id);
+        if (remove.Any(id => !presets.ContainsKey(id))) throw new DomainException("Preset to remove was not found.");
+        foreach (var id in remove) presets.Remove(id);
+        foreach (var preset in upsert) presets[preset.Id] = preset;
+        var nextDefaults = new Dictionary<string, string>(current.Value.ProjectTeamDefaults ?? new());
+        foreach (var (kind, id) in defaults)
+            if (id is null) nextDefaults.Remove(kind); else nextDefaults[kind] = id;
+        var next = current.Value with { ProjectTeamPresets = [.. presets.Values], ProjectTeamDefaults = nextDefaults };
+        next.Validate();
+        var proposal = new TeamProposal(Guid.NewGuid(), current.Revision, current.Value, next, "pending", null);
+        await store.Save("copilot-team-proposal", proposal.Id.ToString(), proposal, 0, ct);
+        return ("Update global team presets and defaults", proposal.Id);
+    }
+
     private static JsonElement ToolSchema(CopilotTool tool)
     {
+        if (tool.Id == "team_preset_catalog")
+            return JsonSerializer.SerializeToElement(new { type = "object", properties = new {
+                id = new { type = "string" }, kind = new { type = "string", @enum = ProjectTeamPresetRules.Kinds },
+                offset = new { type = "integer", minimum = 0 } }, additionalProperties = false }, Json);
+        if (tool.Id == "propose_team_presets")
+        {
+            using var schema = JsonDocument.Parse("""
+                {"type":"object","properties":{
+                  "upsert":{"type":"array","items":{"type":"object","properties":{
+                    "id":{"type":"string"},"name":{"type":"string"},
+                    "kind":{"type":"string","enum":["design","scaffold","tests","code","review"]},
+                    "baseId":{"type":["string","null"]},"overrides":{"type":"object","additionalProperties":true}
+                  },"required":["id","name","kind","overrides"]}},
+                  "removeIds":{"type":"array","items":{"type":"string"}},
+                  "defaults":{"type":"object","properties":{
+                    "design":{"type":["string","null"]},"scaffold":{"type":["string","null"]},
+                    "tests":{"type":["string","null"]},"code":{"type":["string","null"]},
+                    "review":{"type":["string","null"]}},"additionalProperties":false}
+                },"additionalProperties":false}
+                """);
+            return schema.RootElement.Clone();
+        }
         if (tool.Id == "propose_project_team")
         {
             var kinds = ProjectTeamPresetRules.Kinds.ToDictionary(k => k, _ => new { type = "string" });
@@ -701,7 +789,8 @@ public sealed class Copilot(IDocumentStore store, FactoryService factory, Verifi
 
     public async Task<TeamProposalView[]> TeamProposals(CancellationToken ct) =>
         (await store.List<TeamProposal>("copilot-team-proposal", ct)).Select(x => x.Value)
-        .Select(p => new TeamProposalView(p.Id, p.Status, p.Before.Roles, p.After.Roles, p.Before.Squads ?? [], p.After.Squads ?? [], p.Before.Routes, p.After.Routes)).ToArray();
+        .Select(p => new TeamProposalView(p.Id, p.Status, p.Before.Roles, p.After.Roles, p.Before.Squads ?? [], p.After.Squads ?? [], p.Before.Routes, p.After.Routes,
+            p.Before.ProjectTeamPresets, p.After.ProjectTeamPresets, p.Before.ProjectTeamDefaults, p.After.ProjectTeamDefaults)).ToArray();
 
     public async Task<Stored<FactorySettings>> DecideTeam(Guid id, bool undo, bool reject, CancellationToken ct)
     {

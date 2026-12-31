@@ -14,7 +14,18 @@ type TeamSelectionProposal = { id: string; projectId: string; status: string; ba
 type GuidanceProposal = { id: string; projectId: string; status: string; baseRevision: number;
   before: { text: string }; after: { text: string } };
 type TeamProposal = { id: string; status: string; beforeRoles: unknown[]; afterRoles: unknown[];
-  beforeSquads: unknown[]; afterSquads: unknown[]; beforeRoutes?: unknown; afterRoutes?: unknown };
+  beforeSquads: unknown[]; afterSquads: unknown[]; beforeRoutes?: unknown; afterRoutes?: unknown;
+  beforePresets?: unknown; afterPresets?: unknown; beforeDefaults?: unknown; afterDefaults?: unknown };
+function teamChanges(team: TeamProposal) {
+  const fields = ['Roles', 'Squads', 'Routes', 'Presets', 'Defaults'] as const;
+  const changes: Record<string, { before: unknown; after: unknown }> = {};
+  for (const field of fields) {
+    const before = team[('before' + field) as keyof TeamProposal];
+    const after = team[('after' + field) as keyof TeamProposal];
+    if (JSON.stringify(before) !== JSON.stringify(after)) changes[field.toLowerCase()] = { before, after };
+  }
+  return changes;
+}
 export type Tool = { id: string; scope: string; description: string; arguments: string; proposes: boolean };
 type Preferences = { disabled: string[] };
 
@@ -168,7 +179,7 @@ export function CopilotPanel({ context, connected, italian, onClose, onProject, 
                 onClick={() => void decideGuidance(guidance.id, true, false)}>{tr('Undo', 'Annulla')}</Button>}<small>{guidance.status}</small></div>
             </div>}
             {team && <div className="proposal"><strong>{tr('Update team settings', 'Aggiorna impostazioni del team')}</strong>
-              <details><summary>{tr('Preview changes', 'Anteprima modifiche')}</summary><pre>{JSON.stringify(team, null, 2)}</pre></details>
+              <details><summary>{tr('Preview changes', 'Anteprima modifiche')}</summary><pre>{JSON.stringify(teamChanges(team), null, 2)}</pre></details>
               <div className="action-row">{team.status === 'pending' && <>
                 <Button size="sm" disabled={busy} onClick={() => void decideTeam(team.id, false, false)}>{tr('Apply', 'Applica')}</Button>
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => void decideTeam(team.id, false, true)}>{tr('Reject', 'Rifiuta')}</Button>

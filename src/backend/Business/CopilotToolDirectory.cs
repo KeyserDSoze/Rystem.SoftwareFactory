@@ -15,7 +15,7 @@ public sealed class CopilotToolDirectory
         ["suites"] = ["suites", "suite", "gruppi"],
         ["quality"] = ["quality", "qualità", "tests", "test", "verification", "verifica", "copertura"],
         ["settings"] = ["settings", "impostazioni", "routes", "routing", "modelli", "models"],
-        ["teams"] = ["teams", "team", "squad", "squadra", "ruoli", "roles", "analisti"]
+        ["teams"] = ["teams", "team", "squad", "squadra", "ruoli", "roles", "analisti", "preset", "defaults"]
     };
     private readonly CopilotTool[] allowed;
     private readonly HashSet<string> visible;

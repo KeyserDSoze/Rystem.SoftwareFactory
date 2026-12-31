@@ -194,3 +194,12 @@ la proposta. Annulla è disponibile fino alla modifica successiva. Le esecuzioni
 esistenti mantengono la squadra originale.
 
 ![Proposta per la squadra del progetto](../images/copilot-team-selection-it.png)
+
+## Preset globali con Copilot
+
+Apri AI teams o Impostazioni e chiedi a Copilot di cambiare un preset globale
+o il valore predefinito. Controlla le sezioni modificate, poi applica o rifiuta
+la proposta. Annulla è disponibile finché le impostazioni restano invariate.
+Se rimuovi un preset, potrebbe essere necessario aggiornare i progetti.
+
+![Proposta per i preset globali](../images/copilot-preset-catalog-it.png)

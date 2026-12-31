@@ -191,3 +191,12 @@ the selected activities. Apply or reject the proposal. Undo is available until
 another selection is saved. Existing runs keep their original lineup.
 
 ![Project team selection proposal](../images/copilot-team-selection-en.png)
+
+## Global presets in Copilot
+
+Open AI teams or Settings and ask Copilot to change a global team preset or
+default. Preview the changed sections, then apply or reject the proposal.
+Undo is available until settings change. Removing a preset may require
+updating project selections.
+
+![Global preset proposal](../images/copilot-preset-catalog-en.png)
