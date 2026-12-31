@@ -324,3 +324,11 @@ modifiche da approvare. Le sessioni esistenti conservano le proprie opzioni.
 L’avvio usa i valori visualizzati, comprese le modifiche non salvate.
 
 ![Preferenze Autopilot](../images/autopilot-preferences-it.png)
+
+## Valutazione delle fonti
+
+In Ricerca e fonti apri la valutazione della fonte. Valuta autorevolezza,
+pertinenza, attualità e riscontro, seleziona le fonti di confronto e motiva
+il giudizio. Il salvataggio non approva la conclusione.
+
+![Valutazione attendibilità fonte](../images/research-assessment-it.png)

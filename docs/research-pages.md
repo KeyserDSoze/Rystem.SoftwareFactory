@@ -48,3 +48,18 @@ can approve independently reviewed evidence with a reason.
 
 A text match does not establish accuracy or source authority. Checking sends
 the URL to its host under the same restrictions as Read page.
+
+## Source reliability assessment
+
+Open a source's reliability assessment in Research and sources. Record the
+overall verdict, authority, relevance, currency and corroboration, and explain
+the judgment. Select other sources in the same finding when comparing claims.
+Strong corroboration requires a comparison source. Review whether the sources
+actually depend on one another.
+
+Assessments can be revised on pending or approved findings. Saving one does
+not change approval status or request a page. A conflicting note revision
+requires a reload. Approved assessments are included in subsequent project
+context, with bounded reasons and up to four source excerpts per finding.
+Comparison indexes refer to the original finding, including sources outside
+that excerpt limit. Copilot's research notes reader exposes the saved review.

@@ -7,8 +7,13 @@ namespace Factory.Business;
 
 public sealed record ResearchSource(string Url, string Evidence, string? Provider = null);
 public sealed record ResearchSourceCheck(int SourceIndex, string Result, DateTimeOffset CheckedAt, string PageTextSha256);
+public sealed record ResearchAssessmentInput(string Verdict, string Authority, string Relevance, string Currency,
+    string Corroboration, string Reason, int[] CorroboratingSourceIndexes);
+public sealed record ResearchSourceAssessment(int SourceIndex, string Verdict, string Authority, string Relevance,
+    string Currency, string Corroboration, string Reason, int[] CorroboratingSourceIndexes, DateTimeOffset AssessedAt);
 public sealed record ResearchNote(Guid Id, Guid ProjectId, string Topic, string Finding, ResearchSource[] Sources,
-    string Status, string? Decision, DateTimeOffset CreatedAt, ResearchSourceCheck[]? SourceChecks = null);
+    string Status, string? Decision, DateTimeOffset CreatedAt, ResearchSourceCheck[]? SourceChecks = null,
+    ResearchSourceAssessment[]? SourceAssessments = null);
 
 public interface IResearchSearch
 {
@@ -98,6 +103,29 @@ public sealed class ResearchWorkspace(IDocumentStore store, FactoryService facto
             throw new DomainException("Select a source in a pending finding.");
         var check = await CheckSource(note.ProjectId, note.Sources[sourceIndex], sourceIndex, ct);
         var next = note with { SourceChecks = [.. (note.SourceChecks ?? []).Where(c => c.SourceIndex != sourceIndex), check] };
+        return new(next, await store.Save("research", id.ToString(), next, revision, ct));
+    }
+
+    public async Task<Stored<ResearchNote>> AssessSource(Guid id, long revision, int sourceIndex,
+        ResearchAssessmentInput input, CancellationToken ct)
+    {
+        var item = await store.Get<ResearchNote>("research", id.ToString(), ct) ?? throw new KeyNotFoundException();
+        if (item.Revision != revision) throw new ConcurrencyException();
+        var note = item.Value;
+        if (note.Status is not ("pending" or "approved") || sourceIndex < 0 || sourceIndex >= note.Sources.Length)
+            throw new DomainException("Select a source in a pending or approved finding.");
+        static bool Rating(string? value) => value is "strong" or "uncertain" or "weak" or "unassessed";
+        if (input is null || input.Verdict is not ("reliable" or "mixed" or "unreliable" or "undetermined") ||
+            !Rating(input.Authority) || !Rating(input.Relevance) || !Rating(input.Currency) || !Rating(input.Corroboration) ||
+            string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 1200 ||
+            input.CorroboratingSourceIndexes is null ||
+            input.CorroboratingSourceIndexes.Any(i => i < 0 || i >= note.Sources.Length || i == sourceIndex) ||
+            input.CorroboratingSourceIndexes.Distinct().Count() != input.CorroboratingSourceIndexes.Length ||
+            (input.Corroboration == "strong" && input.CorroboratingSourceIndexes.Length == 0))
+            throw new DomainException("Provide valid ratings, a reason and valid comparison sources.");
+        var assessment = new ResearchSourceAssessment(sourceIndex, input.Verdict, input.Authority, input.Relevance,
+            input.Currency, input.Corroboration, input.Reason.Trim(), input.CorroboratingSourceIndexes.Order().ToArray(), DateTimeOffset.UtcNow);
+        var next = note with { SourceAssessments = [.. (note.SourceAssessments ?? []).Where(a => a.SourceIndex != sourceIndex), assessment] };
         return new(next, await store.Save("research", id.ToString(), next, revision, ct));
     }
 

@@ -790,7 +790,10 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             .Where(n => n.ProjectId == projectId && n.Status == "approved")
             .OrderByDescending(n => Score(n.Topic + " " + n.Finding)).Take(4)
             .Select(n => n with { Finding = Clip(n.Finding, 1200), Sources = n.Sources.Take(4)
-                .Select(s => s with { Evidence = Clip(s.Evidence, 400) }).ToArray() }).ToArray();
+                .Select(s => s with { Evidence = Clip(s.Evidence, 400) }).ToArray(),
+                SourceChecks = n.SourceChecks?.Where(c => c.SourceIndex < 4).ToArray(),
+                SourceAssessments = n.SourceAssessments?.Where(a => a.SourceIndex < 4)
+                    .Select(a => a with { Reason = Clip(a.Reason, 300) }).ToArray() }).ToArray();
         var preferred = (query ?? "").ToLowerInvariant() switch
         {
             "design" => new[] { "specs/", "docs/" },

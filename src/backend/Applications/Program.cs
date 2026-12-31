@@ -324,6 +324,8 @@ api.MapPost("/research/{id:guid}/decide", (Guid id, ResearchDecision r, Research
     w.Decide(id, r.Revision, r.Approve, r.Reason, ct));
 api.MapPost("/research/{id:guid}/verify-source", (Guid id, ResearchSourceVerification r, ResearchWorkspace w, CancellationToken ct) =>
     w.VerifySource(id, r.Revision, r.SourceIndex, ct));
+api.MapPost("/research/{id:guid}/assess-source", (Guid id, ResearchAssessmentRequest r, ResearchWorkspace w, CancellationToken ct) =>
+    w.AssessSource(id, r.Revision, r.SourceIndex, r.Assessment, ct));
 api.MapGet("/projects/{id:guid}/decisions", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Memory(id, ct));
 api.MapPost("/projects/{id:guid}/decisions", (Guid id, DecisionRequest r, ProjectWorkflow e, CancellationToken ct) =>
     e.Remember(id, r.Topic, r.Decision, r.Reason, ct));
@@ -544,6 +546,7 @@ public sealed record MergeApplyRequest(long Revision, Guid SourceId, long Source
 public sealed record ResearchCreate(string Topic, string Finding, ResearchSource[] Sources, bool Synthesize = false);
 public sealed record ResearchDecision(long Revision, bool Approve, string Reason);
 public sealed record ResearchSourceVerification(long Revision, int SourceIndex);
+public sealed record ResearchAssessmentRequest(long Revision, int SourceIndex, ResearchAssessmentInput Assessment);
 public sealed record RepositoryImport(string Name, string Brief, Guid? SuiteId, string[]? Platforms, string Repository, string Branch);
 public sealed record RepositoryPublish(long Revision, string Branch, bool PullRequest);
 public sealed record WorkerCreate(string Name, string[] Capabilities);

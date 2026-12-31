@@ -4,10 +4,12 @@ import { Button } from './ui/button';
 import { SourceDiscovery } from './SourceDiscovery';
 import { Card } from './ui/card';
 import { Input, Textarea } from './ui/input';
+import { SourceAssessmentEditor, type SourceAssessment } from './SourceAssessmentEditor';
 
 type Note = { id: string; topic: string; finding: string; sources: { url: string; evidence: string; provider?: string | null }[];
   status: string; decision: string | null;
-  sourceChecks?: { sourceIndex: number; result: 'matched' | 'not-found'; checkedAt: string; pageTextSha256: string }[] | null };
+  sourceChecks?: { sourceIndex: number; result: 'matched' | 'not-found'; checkedAt: string; pageTextSha256: string }[] | null;
+  sourceAssessments?: SourceAssessment[] | null };
 
 export function ResearchPanel({ projectId, italian }: { projectId: string; italian: boolean }) {
   const [notes, setNotes] = useState<Stored<Note>[]>([]);
@@ -55,6 +57,12 @@ export function ResearchPanel({ projectId, italian }: { projectId: string; itali
             onClick={() => void perform(async () => {
               await request('/research/' + n.value.id + '/verify-source', 'POST', { revision: n.revision, sourceIndex: index });
             })}>{italian ? 'Verifica testo fonte' : 'Check source text'}</Button>}
+          {(n.value.status === 'pending' || n.value.status === 'approved') &&
+            <SourceAssessmentEditor key={n.value.id + ':' + n.revision + ':' + index} index={index} count={n.value.sources.length}
+              saved={n.value.sourceAssessments?.find(a => a.sourceIndex === index)} italian={italian} busy={busy}
+              onSave={assessment => void perform(async () => {
+                await request('/research/' + n.value.id + '/assess-source', 'POST', { revision: n.revision, sourceIndex: index, assessment });
+              })}/>}
         </div>;
       })}
       {n.value.status === 'pending' && <p>{italian ? 'Il confronto verifica la presenza del testo nell’estratto. Valuta comunque l’attendibilità della fonte.' :
