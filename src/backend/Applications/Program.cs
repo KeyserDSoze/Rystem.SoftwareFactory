@@ -409,6 +409,11 @@ api.MapGet("/projects/{id:guid}/archive", async (Guid id, FactoryService s, Canc
 api.MapPost("/projects/{id:guid}/verify", (Guid id, RevisionRequest r, VerificationQueue q, CancellationToken ct) => q.Enqueue(id, r.Revision, ct));
 api.MapGet("/projects/{id:guid}/jobs", (Guid id, VerificationQueue q, CancellationToken ct) => q.ForProject(id, ct));
 api.MapGet("/settings", (FactoryService s, CancellationToken ct) => s.Settings(ct));
+api.MapGet("/ai/traces", async (IDocumentStore store, CancellationToken ct) =>
+    (await store.List<AiRequestTrace>("ai-request-trace", ct)).Select(x => x.Value)
+        .OrderByDescending(x => x.StartedAt).Take(200).ToArray());
+api.MapGet("/ai/traces/{id:guid}", async (Guid id, IDocumentStore store, CancellationToken ct) =>
+    (await store.Get<AiRequestTrace>("ai-request-trace", id.ToString(), ct))?.Value ?? throw new KeyNotFoundException());
 api.MapGet("/ai/usage", async (IDocumentStore store, CancellationToken ct) =>
     (await store.List<AiUsage>("ai-usage", ct)).Select(x => x.Value).OrderByDescending(x => x.At).Take(200).ToArray());
 api.MapGet("/ai/usage/{id:guid}", async (Guid id, IDocumentStore store, CancellationToken ct) =>

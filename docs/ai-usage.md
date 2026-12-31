@@ -44,3 +44,20 @@ this source even after routing changes. The View usage action opens the attempt 
 the latest 200. The ID corresponds to the usage record when recording succeeded. Older checkpoints show an unknown
 source. Usage recording is best effort, and the settings view lists only the
 last 200 attempts. The model name is the configured name or deployment alias.
+
+## Request traces
+
+In Settings, expand Request traces to inspect the last 200 logical chat
+requests. Expand a request to see target and retry indices, status, duration
+and whether an attempt was sent. Indices start at zero. Selecting usage from
+a checkpoint also looks up its request trace when an identifier was saved,
+even if it is outside the recent list.
+
+The API exposes `GET /api/ai/traces` and `GET /api/ai/traces/{id}`.
+Text and tool calls can retry and move to another target. Streaming uses only
+the first target and records its outcome. Embeddings still have usage records
+only. Older records may have no request identifier.
+
+Trace writes are best effort. A crash or storage failure can leave a partial
+or missing trace. Prompts, responses, endpoint URLs and credentials are
+excluded. Operators should apply a retention policy to usage and traces.

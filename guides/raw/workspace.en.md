@@ -235,3 +235,12 @@ revision has changed, the entire update is rejected. Reload the threads
 before selecting them again.
 
 ![Review batches](../images/annotation-batch-en.png)
+
+## AI request traces
+
+Open Settings and expand Request traces. Select a request to inspect its
+targets and attempts. A retry is marked when the router plans another attempt.
+A sent attempt reached the HTTP client. Streaming currently uses one target.
+The list shows the latest 200 requests.
+
+![AI request traces](../images/ai-request-traces-en.png)

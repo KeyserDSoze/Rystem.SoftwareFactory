@@ -239,3 +239,13 @@ Se una revisione è cambiata, l’intero aggiornamento viene rifiutato.
 Ricarica le discussioni prima di selezionarle di nuovo.
 
 ![Review batches](../images/annotation-batch-it.png)
+
+## Tracce delle richieste AI
+
+Apri Impostazioni ed espandi Tracce delle richieste. Seleziona una richiesta
+per vedere destinazioni e tentativi. Un nuovo tentativo è indicato quando
+il router lo prevede. Un tentativo inviato è stato passato al client HTTP.
+Lo streaming usa attualmente una sola destinazione. L’elenco mostra le ultime
+200 richieste.
+
+![Tracce delle richieste AI](../images/ai-request-traces-it.png)

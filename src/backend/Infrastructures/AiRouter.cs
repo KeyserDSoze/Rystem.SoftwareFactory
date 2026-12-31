@@ -54,6 +54,35 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
     public async IAsyncEnumerable<AiStreamPart> StreamWithTools(FactorySettings settings, string task,
         AiChatMessage[] messages, AiToolDefinition[] tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
+        var trace = new AiRouteTraceRecorder(store, log, task, "stream");
+        await trace.Start();
+        bool completed = false;
+        try
+        {
+            await foreach (var part in StreamTarget(settings, task, messages, tools, trace, ct))
+            {
+                if (part.Reply is not null) completed = true;
+                yield return part;
+            }
+        }
+        finally
+        {
+            if (trace.AttemptCount == 0)
+            {
+                var target = settings.Routes.GetValueOrDefault(task)?.FirstOrDefault();
+                var integration = settings.Integrations.FirstOrDefault(i => i.Id == target?.IntegrationId);
+                await trace.Attempt(new(null, 0, 0, integration?.Id ?? target?.IntegrationId ?? "",
+                    integration?.Model ?? "", integration?.Provider ?? "", ct.IsCancellationRequested ? "cancelled" : "configuration",
+                    false, false, DateTimeOffset.UtcNow, 0));
+            }
+            await trace.Finish(completed ? "succeeded" : ct.IsCancellationRequested ? "cancelled" : "incomplete");
+        }
+    }
+
+    private async IAsyncEnumerable<AiStreamPart> StreamTarget(FactorySettings settings, string task,
+        AiChatMessage[] messages, AiToolDefinition[] tools, AiRouteTraceRecorder trace,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
         if (AiBudgetContext.Current is not null) throw new DomainException("Streaming is unavailable for budgeted work.");
         var target = settings.Routes.GetValueOrDefault(task)?.FirstOrDefault();
         var integration = settings.Integrations.FirstOrDefault(i => i.Id == target?.IntegrationId && i.NativeTools && i.StreamingTools)
@@ -77,13 +106,15 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
             ["tools"] = tools.Select(t => new { type = "function", function = new { name = t.Name, description = t.Description, parameters = t.Parameters } }) };
         if (integration.MaxOutputTokens is int limit) body["max_tokens"] = limit;
         request.Content = JsonContent.Create(body);
-        var started = Environment.TickCount64; string status = "provider-error";
+        var usageId = Guid.NewGuid();
+        var started = Environment.TickCount64; string status = "provider-error"; bool sent = false;
         int? inputTokens = null, outputTokens = null; double? cost = null;
         var content = new System.Text.StringBuilder();
         var calls = new SortedDictionary<int, (System.Text.StringBuilder Id, System.Text.StringBuilder Name, System.Text.StringBuilder Args)>();
         bool finished = false, done = false;
         try
         {
+            sent = true;
             using var response = await clients.CreateClient("ai").SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!response.IsSuccessStatusCode) { status = "http-" + (int)response.StatusCode; throw new ExternalServiceException("Streaming request failed."); }
             using var stream = await response.Content.ReadAsStreamAsync(ct);
@@ -142,8 +173,13 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
         }
         finally
         {
-            await Record(new(Guid.NewGuid(), task, integration.Id, integration.Model, status, DateTimeOffset.UtcNow,
-                Environment.TickCount64 - started, estimate, inputTokens, outputTokens, cost));
+            if (ct.IsCancellationRequested && status != "succeeded") status = "cancelled";
+            var duration = Environment.TickCount64 - started;
+            var at = DateTimeOffset.UtcNow;
+            await Record(new(usageId, task, integration.Id, integration.Model, status, at,
+                duration, estimate, inputTokens, outputTokens, cost, trace.Id, 0, 0, "stream"));
+            await trace.Attempt(new(usageId, 0, 0, integration.Id, integration.Model, integration.Provider,
+                status, sent, false, at, duration));
         }
     }
 
@@ -196,16 +232,38 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
     private async Task<ExecutionResult> Execute(FactorySettings settings, string task, AiChatMessage[] messages,
         AiToolDefinition[]? tools, CancellationToken ct)
     {
+        var trace = new AiRouteTraceRecorder(store, log, task, tools is null ? "text" : "tools");
+        await trace.Start();
+        string status = "failed";
+        try
+        {
+            var result = await ExecuteCore(settings, task, messages, tools, trace, ct);
+            status = "succeeded";
+            return result;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { status = "cancelled"; throw; }
+        finally { await trace.Finish(status); }
+    }
+
+    private async Task<ExecutionResult> ExecuteCore(FactorySettings settings, string task, AiChatMessage[] messages,
+        AiToolDefinition[]? tools, AiRouteTraceRecorder trace, CancellationToken ct)
+    {
         if (!settings.Routes.TryGetValue(task, out var targets) || targets.Length == 0)
             throw new DomainException($"Configure an AI route for {task} first.");
         var allowed = config.GetSection("Ai:AllowedHosts").Get<string[]>() ?? ["api.openai.com"];
         var estimate = Math.Max(1, (JsonSerializer.Serialize(messages).Length +
             (tools is null ? 0 : JsonSerializer.Serialize(tools).Length) + 3) / 4);
         var history = (await store.List<AiUsage>("ai-usage", ct)).Select(x => x.Value).ToArray();
-        foreach (var target in targets)
+        for (int targetIndex = 0; targetIndex < targets.Length; targetIndex++)
         {
+            var target = targets[targetIndex];
             var integration = settings.Integrations.First(i => i.Id == target.IntegrationId);
-            if (tools is not null && !integration.NativeTools) continue;
+            if (tools is not null && !integration.NativeTools)
+            {
+                await trace.Attempt(new(null, targetIndex, 0, integration.Id, integration.Model, integration.Provider,
+                    "unsupported-tools", false, false, DateTimeOffset.UtcNow, 0));
+                continue;
+            }
             for (var attempt = 0; attempt <= integration.MaxRetries; attempt++)
             {
                 var usageId = Guid.NewGuid();
@@ -215,7 +273,7 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
                 double? cost = null;
                 Stored<AiBudgetReservation>? reservation = null;
                 var ledger = new AiBudgetLedger(store);
-                bool retry = false;
+                bool retry = false, sent = false;
                 var delay = TimeSpan.FromMilliseconds(250 * (1 << attempt));
                 try
                 {
@@ -251,6 +309,7 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
                             name = t.Name, description = t.Description, parameters = t.Parameters } });
                     if (integration.MaxOutputTokens is int limit) body["max_tokens"] = limit;
                     request.Content = JsonContent.Create(body);
+                    sent = true;
                     using var response = await clients.CreateClient("ai").SendAsync(request, ct);
                     if (!response.IsSuccessStatusCode)
                     {
@@ -290,7 +349,8 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
                         if (!string.IsNullOrWhiteSpace(content) || calls.Count > 0)
                         {
                             status = "succeeded";
-                            return new(new(content, [.. calls]), new(usageId, integration.Id, integration.Model, integration.Provider));
+                            return new(new(content, [.. calls]), new(usageId, integration.Id, integration.Model, integration.Provider,
+                                trace.Id, targetIndex, attempt));
                         }
                         status = "invalid-response";
                     }
@@ -306,8 +366,14 @@ public sealed class AiRouter(IHttpClientFactory clients, IConfiguration config, 
                         try { await ledger.Complete(reservation, cost); }
                         catch (Exception ex) { log.LogWarning("AI budget reservation could not be settled ({Type})", ex.GetType().Name); }
                     }
-                    await Record(new(usageId, task, integration.Id, integration.Model, status, DateTimeOffset.UtcNow,
-                        Environment.TickCount64 - started, estimate, inputTokens, outputTokens, cost));
+                    if (ct.IsCancellationRequested && status != "succeeded") status = "cancelled";
+                    var duration = Environment.TickCount64 - started;
+                    var at = DateTimeOffset.UtcNow;
+                    await Record(new(usageId, task, integration.Id, integration.Model, status, at,
+                        duration, estimate, inputTokens, outputTokens, cost, trace.Id, targetIndex, attempt,
+                        tools is null ? "text" : "tools"));
+                    await trace.Attempt(new(usageId, targetIndex, attempt, integration.Id, integration.Model, integration.Provider,
+                        status, sent, retry && attempt < integration.MaxRetries && !ct.IsCancellationRequested, at, duration));
                 }
                 if (!retry || attempt == integration.MaxRetries) break;
                 await Task.Delay(delay, ct);

@@ -17,7 +17,13 @@ public interface IDocumentStore
 public sealed class ConcurrencyException() : Exception("The document changed. Reload and retry.") { }
 
 public sealed record AiUsage(Guid Id, string Task, string IntegrationId, string Model, string Status,
-    DateTimeOffset At, long DurationMs, int EstimatedInputTokens, int? InputTokens, int? OutputTokens, double? EstimatedCostUsd);
+    DateTimeOffset At, long DurationMs, int EstimatedInputTokens, int? InputTokens, int? OutputTokens, double? EstimatedCostUsd,
+    Guid? RequestId = null, int? TargetIndex = null, int? AttemptIndex = null, string? Mode = null);
+
+public sealed record AiRouteAttempt(Guid? UsageId, int TargetIndex, int AttemptIndex, string IntegrationId,
+    string Model, string Provider, string Status, bool Sent, bool RetryScheduled, DateTimeOffset At, long DurationMs);
+public sealed record AiRequestTrace(Guid Id, string Task, string Mode, DateTimeOffset StartedAt,
+    DateTimeOffset? FinishedAt, string Status, AiRouteAttempt[] Attempts);
 
 public interface IAiRouter
 {
@@ -25,7 +31,8 @@ public interface IAiRouter
 }
 
 // Identifies the successful attempt without storing credentials or endpoints.
-public sealed record AiExecutionSource(Guid UsageId, string IntegrationId, string Model, string Provider);
+public sealed record AiExecutionSource(Guid UsageId, string IntegrationId, string Model, string Provider,
+    Guid? RequestId = null, int? TargetIndex = null, int? AttemptIndex = null);
 public sealed record AiCompletion(string Text, AiExecutionSource Source);
 public interface IProvenanceAiRouter
 {

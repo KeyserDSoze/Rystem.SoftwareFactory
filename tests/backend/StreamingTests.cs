@@ -91,5 +91,9 @@ public sealed class StreamingTests
         Assert.Equal("project_summary", call.Name); Assert.Equal("{}", call.Arguments);
         var usage = Assert.Single(await store.List<AiUsage>("ai-usage", default)).Value;
         Assert.Equal("succeeded", usage.Status); Assert.Equal(10, usage.InputTokens); Assert.Equal(2, usage.OutputTokens);
+        var trace = Assert.Single(await store.List<AiRequestTrace>("ai-request-trace", default)).Value;
+        Assert.Equal(usage.RequestId, trace.Id); Assert.Equal("stream", trace.Mode); Assert.Equal("succeeded", trace.Status);
+        var attempt = Assert.Single(trace.Attempts);
+        Assert.Equal(usage.Id, attempt.UsageId); Assert.True(attempt.Sent); Assert.False(attempt.RetryScheduled);
     }
 }
