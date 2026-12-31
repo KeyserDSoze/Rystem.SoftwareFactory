@@ -75,6 +75,7 @@ builder.Services.AddHttpClient("research-search", c => c.Timeout = TimeSpan.From
 builder.Services.AddScoped<ProjectMerges>();
 builder.Services.AddScoped<DesignMerges>();
 builder.Services.AddScoped<VersionReview>();
+builder.Services.AddScoped<AiHistoryRetention>();
 var origins = (builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
     .Where(x => !string.IsNullOrWhiteSpace(x)).ToArray();
 foreach (var origin in origins)
@@ -436,6 +437,10 @@ api.MapGet("/ai/usage/{id:guid}", async (Guid id, IDocumentStore store, Cancella
     var usage = await store.Get<AiUsage>("ai-usage", id.ToString(), ct);
     return usage is null ? Results.NotFound() : Results.Ok(usage.Value);
 });
+api.MapPost("/ai/retention/preview", (AiRetentionPreviewRequest r, AiHistoryRetention retention, CancellationToken ct) =>
+    retention.Preview(r.Days, DateTimeOffset.UtcNow, ct));
+api.MapPost("/ai/retention/purge", (AiRetentionPurgeRequest r, AiHistoryRetention retention, CancellationToken ct) =>
+    retention.Purge(r.Days, r.Selections, r.Confirmation, DateTimeOffset.UtcNow, ct));
 api.MapPut("/settings", (SettingsRequest r, FactoryService s, CancellationToken ct) => s.SaveSettings(r.Value, r.Revision, ct));
 api.MapGet("/oauth", (IOAuthConnections oauth, CancellationToken ct) => oauth.Status(ct));
 api.MapPost("/oauth/{provider}/begin", (string provider, IOAuthConnections oauth, CancellationToken ct) => oauth.Begin(provider, ct));
@@ -549,6 +554,8 @@ public sealed record DecisionRequest(string Topic, string Decision, string Reaso
 public sealed record GuidanceRequest(string Text, long Revision);
 
 public sealed record ResearchSearchRequest(string Query);
+public sealed record AiRetentionPreviewRequest(int Days);
+public sealed record AiRetentionPurgeRequest(int Days, AiHistorySelection[]? Selections, string? Confirmation);
 public sealed record ResearchPageRequest(string Url);
 public sealed record VersionExplainRequest(long Revision, long From, long To, string? Path, string Instructions);
 public sealed record VersionRegenerateRequest(long Revision, long From, string Path, string Instructions);

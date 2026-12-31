@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { request } from '../lib/api';
 import { Button } from './ui/button';
+import { AiHistoryRetention } from './AiHistoryRetention';
 
 type Usage = { id: string; task: string; integrationId: string; model: string; status: string; at: string;
   durationMs: number; estimatedInputTokens: number; inputTokens: number | null; outputTokens: number | null; estimatedCostUsd: number | null;
@@ -99,6 +100,8 @@ export function AiUsagePanel({ connected, italian, focusedId, onClearFocus }: {
         'Ogni richiesta raggruppa destinazioni e tentativi. Gli indici partono da zero.')}</p>
       {traces.map(t => <TraceDetails key={t.id} trace={t} italian={italian} />)}
       {traceError && <p role="alert">{traceError}</p>}
-    </details>{error && <p role="alert">{error}</p>}
+    </details>
+    <AiHistoryRetention connected={connected} italian={italian} onPurged={() => { setRefresh(x => x + 1); if (focusedId) onClearFocus?.(); }}/>
+    {error && <p role="alert">{error}</p>}
   </section>;
 }

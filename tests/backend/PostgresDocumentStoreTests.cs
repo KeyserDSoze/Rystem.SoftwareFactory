@@ -72,6 +72,33 @@ public sealed class PostgresDocumentStoreTests
     }
 
     [PostgresFact]
+    public async Task AiHistoryPurgeChecksEligibilityAndCommitsReceiptAtomically()
+    {
+        await using var db = await Database.Create();
+        var store = db.Store; var now = DateTimeOffset.UtcNow;
+        var done = new AiRequestTrace(Guid.NewGuid(), "analysis", "text", now.AddDays(-101), now.AddDays(-100), "succeeded", []);
+        var running = done with { Id = Guid.NewGuid(), Status = "running", FinishedAt = null };
+        var usage = new AiUsage(Guid.NewGuid(), "analysis", "model", "model", "succeeded", now.AddDays(-100), 1, 1, 1, 1, null);
+        var linked = usage with { Id = Guid.NewGuid(), RequestId = running.Id };
+        foreach (var t in new[] { done, running }) await store.Save("ai-request-trace", t.Id.ToString(), t, 0, default);
+        foreach (var u in new[] { usage, linked }) await store.Save("ai-usage", u.Id.ToString(), u, 0, default);
+        var retention = new AiHistoryRetention(store);
+        var preview = await retention.Preview(90, now, default);
+        Assert.Equal(2, preview.Candidates.Length);
+        await Assert.ThrowsAsync<ConcurrencyException>(() => retention.Purge(90,
+            [new("trace", done.Id, 1), new("usage", usage.Id, 2)], AiHistoryRetention.Confirmation, now, default));
+        Assert.NotNull(await store.Get<AiRequestTrace>("ai-request-trace", done.Id.ToString(), default));
+        Assert.Empty(await store.List<AiHistoryPurgeReceipt>("ai-history-purge", default));
+        await Assert.ThrowsAsync<Factory.Domains.DomainException>(() => retention.Purge(90,
+            [new("usage", linked.Id, 1)], AiHistoryRetention.Confirmation, now, default));
+        var receipt = await retention.Purge(90, [new("trace", done.Id, 1), new("usage", usage.Id, 1)],
+            AiHistoryRetention.Confirmation, now, default);
+        Assert.Null(await store.Get<AiRequestTrace>("ai-request-trace", done.Id.ToString(), default));
+        Assert.NotNull(await store.Get<AiUsage>("ai-usage", linked.Id.ToString(), default));
+        Assert.NotNull(await store.Get<AiHistoryPurgeReceipt>("ai-history-purge", receipt.Id.ToString(), default));
+    }
+
+    [PostgresFact]
     public async Task TraceRecoveryQueriesRunningDocumentsAndPreservesCompletedTraces()
     {
         await using var db = await Database.Create();

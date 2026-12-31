@@ -293,3 +293,12 @@ Preview the proposal before applying it. You can reject or undo the change
 while the project revision remains unchanged.
 
 ![Copilot file proposal](../images/copilot-version-review-en.png)
+
+## Manage AI history retention
+
+In Settings, expand AI history retention. Choose a retention period and
+preview eligible records. Select individual records and type the confirmation
+phrase to delete them. The operation is permanent and may remove checkpoint
+links. Back up records you need first. Active requests are protected.
+
+![AI history retention](../images/ai-history-retention-en.png)

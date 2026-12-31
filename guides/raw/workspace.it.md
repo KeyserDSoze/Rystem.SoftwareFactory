@@ -299,3 +299,12 @@ implementazione. Controlla l’anteprima prima di applicare la proposta.
 Puoi rifiutarla o annullarla se la revisione del progetto non è cambiata.
 
 ![Proposta file di Copilot](../images/copilot-version-review-it.png)
+
+## Gestire la conservazione della cronologia AI
+
+Nelle impostazioni apri Conservazione cronologia AI. Scegli il periodo e
+visualizza i record eliminabili. Seleziona i record e digita la frase di
+conferma. L’eliminazione è permanente e può rimuovere collegamenti dai
+checkpoint. Salva prima i record necessari. Le richieste attive sono protette.
+
+![Conservazione cronologia AI](../images/ai-history-retention-it.png)
