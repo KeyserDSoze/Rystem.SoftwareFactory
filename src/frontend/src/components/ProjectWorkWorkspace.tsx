@@ -6,6 +6,7 @@ import { ProjectTeamSelector } from './ProjectTeamSelector';
 import { ProjectStakeholderEditor } from './ProjectStakeholderEditor';
 import { ProjectGuidanceEditor } from './ProjectGuidanceEditor';
 import { VersionAssistant } from './VersionAssistant';
+import { DesignRevisionForm } from './DesignRevisionForm';
 import { Input, Textarea } from './ui/input';
 
 const kinds: ProjectWorkKind[] = ['design', 'scaffold', 'tests', 'code', 'review'];
@@ -204,7 +205,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
   };
   const evaluationKinds = evaluable(project);
   const selectedEvaluation = evaluationKinds.includes(evaluationKind) ? evaluationKind : evaluationKinds[0];
-  const create = (kind: ProjectWorkKind, mode: 'create' | 'evaluate' | 'complete' = 'create') => void perform(async () => {
+  const create = (kind: ProjectWorkKind, mode: 'create' | 'evaluate' | 'complete' | 'complete-fields' = 'create') => void perform(async () => {
     const r = await request<Stored<ProjectWorkRun>>(base + '/work', 'POST', { revision, kind,
       featureId: mode === 'evaluate' && kind !== 'design' ? null : feature || null,
       choiceMode: mode === 'evaluate' ? 'off' : choiceMode, mode });
@@ -280,6 +281,11 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
       setResearchSource(null); setResearchCheck(null); setResearchFinding(''); setResearchReason(''); await reload();
     });
   };
+  const modeLabel = (mode: ProjectWorkRun['mode']) => mode === 'evaluate' ? tr('evaluation', 'valutazione') :
+    mode === 'complete' ? tr('completion', 'completamento') :
+    mode === 'complete-fields' ? tr('field completion', 'completamento campi') :
+    mode === 'resolve' ? tr('resolution', 'risoluzione') :
+    mode === 'refine' ? tr('refinement', 'rifinitura') : mode === 'rewrite' ? tr('rewrite', 'riscrittura') : '';
   const sourceVersion = run?.value.mode === 'evaluate' && run.value.kind === 'design' &&
     run.value.phase === 'evaluated' ? run.value.versions[0] : undefined;
   const sourceFindings = sourceVersion ? [
@@ -324,7 +330,17 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
         onClick={() => create(k)}>{tr('Start', 'Avvia')} {k}</Button>)}
       {project.stage === 'DesignReady' && project.features.length > 0 &&
         <Button variant="secondary" disabled={busy || !!running} onClick={() => create('design', 'complete')}>
-          {tr('Complete design', 'Completa il disegno')}</Button>}</div>
+          {tr('Complete design', 'Completa il disegno')}</Button>}
+      {project.stage === 'DesignReady' && project.features.length > 0 &&
+        <Button variant="secondary" disabled={busy || !!running} onClick={() => create('design', 'complete-fields')}>
+          {tr('Complete design fields', 'Completa i campi del disegno')}</Button>}</div>
+    {project.stage === 'DesignReady' && project.features.length > 0 &&
+      <DesignRevisionForm italian={italian} disabled={busy || !!running} onStart={(mode, objective) => void perform(async () => {
+        const r = await request<Stored<ProjectWorkRun>>(base + '/work', 'POST', {
+          revision, kind: 'design', featureId: feature || null, choiceMode: 'off', mode, objective
+        });
+        await reload(); setSelected(r.value.id);
+      })}/>}
     <details><summary>{tr('Evaluate existing work', 'Valuta il lavoro esistente')}</summary>
       <p>{tr('Review a saved deliverable without creating or applying changes.',
         'Valuta un risultato salvato senza creare o applicare modifiche.')}</p>
@@ -337,9 +353,10 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
         <p>{tr('No saved deliverables are available yet.', 'Non ci sono ancora risultati salvati.')}</p>}
     </details>
     {runs.length > 0 && <label>{tr('Team work sessions', 'Sessioni della squadra')}<select className="ui-input" value={run?.value.id ?? ''} onChange={e => setSelected(e.target.value)}>
-      {runs.map(r => <option key={r.value.id} value={r.value.id}>{r.value.kind} · {r.value.mode === 'evaluate' ? tr('evaluation', 'valutazione') + ' · ' : r.value.mode === 'complete' ? tr('completion', 'completamento') + ' · ' : r.value.mode === 'resolve' ? tr('resolution', 'risoluzione') + ' · ' : ''}{r.value.featureId ?? 'all'} · {r.value.phase} · {r.value.id.slice(0, 8)}</option>)}</select></label>}
+      {runs.map(r => <option key={r.value.id} value={r.value.id}>{r.value.kind} · {modeLabel(r.value.mode) ? modeLabel(r.value.mode) + ' · ' : ''}{r.value.featureId ?? 'all'} · {r.value.phase} · {r.value.id.slice(0, 8)}</option>)}</select></label>}
     {run && <div className="team-card">
-      <strong>{run.value.kind} · {run.value.mode === 'evaluate' ? tr('evaluation', 'valutazione') + ' · ' : run.value.mode === 'complete' ? tr('completion', 'completamento') + ' · ' : run.value.mode === 'resolve' ? tr('resolution', 'risoluzione') + ' · ' : ''}{run.value.phase} · {tr('round', 'ciclo')} {run.value.round}</strong>
+      <strong>{run.value.kind} · {modeLabel(run.value.mode) ? modeLabel(run.value.mode) + ' · ' : ''}{run.value.phase} · {tr('round', 'ciclo')} {run.value.round}</strong>
+      {run.value.objective && <p>{tr('Revision objective', 'Obiettivo della revisione')} · {run.value.objective}</p>}
       <p>{tr('Lead', 'Responsabile')} · {run.value.lineup.creator.id} · {tr('Reviewers', 'Revisori')} · {run.value.lineup.reviewers.map(r => r.id).join(', ')} · {tr('Project manager', 'Capo progetto')} · {run.value.lineup.projectManager.id} · {run.value.calls} AI</p>
       {!!run.value.stakeholderHistory?.length && <details><summary>{tr('Stakeholder history', 'Cronologia stakeholder')}</summary>
         {run.value.stakeholderHistory.map(s => <div key={s.firstCall}>

@@ -239,7 +239,7 @@ api.MapGet("/work/{id:guid}/budget", async (Guid id, ProjectWorkflow work, IDocu
 api.MapGet("/projects/{id:guid}/work", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Runs(id, ct));
 api.MapGet("/work/plan", (ProjectWorkflow e, CancellationToken ct) => e.Plan(ct));
 api.MapPost("/projects/{id:guid}/work", (Guid id, ProjectWorkStart r, ProjectWorkflow e, CancellationToken ct) =>
-    e.Start(id, r.Revision, r.Kind, r.FeatureId, ct, choiceMode: r.ChoiceMode, mode: r.Mode, sourceRunId: r.SourceRunId, sourceRunRevision: r.SourceRunRevision, findingIndexes: r.FindingIndexes));
+    e.Start(id, r.Revision, r.Kind, r.FeatureId, ct, choiceMode: r.ChoiceMode, mode: r.Mode, sourceRunId: r.SourceRunId, sourceRunRevision: r.SourceRunRevision, findingIndexes: r.FindingIndexes, objective: r.Objective));
 api.MapGet("/work/{id:guid}", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Get(id, ct));
 api.MapPost("/work/{id:guid}/step", (Guid id, RevisionRequest r, ProjectWorkflow e, CancellationToken ct) => e.Step(id, r.Revision, ct));
 api.MapPost("/work/{id:guid}/apply", async (Guid id, RevisionRequest r, ProjectWorkflow e, Autopilot p, CancellationToken ct) =>
@@ -283,7 +283,7 @@ api.MapPost("/work/{id:guid}/research/resolve", async (Guid id, ResolveResearchR
 api.MapGet("/projects/{id:guid}/editorial", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Runs(id, ct));
 api.MapGet("/editorial/plan", (ProjectWorkflow e, CancellationToken ct) => e.Plan(ct));
 api.MapPost("/projects/{id:guid}/editorial", (Guid id, ProjectWorkStart r, ProjectWorkflow e, CancellationToken ct) =>
-    e.Start(id, r.Revision, r.Kind, r.FeatureId, ct, choiceMode: r.ChoiceMode, mode: r.Mode, sourceRunId: r.SourceRunId, sourceRunRevision: r.SourceRunRevision, findingIndexes: r.FindingIndexes));
+    e.Start(id, r.Revision, r.Kind, r.FeatureId, ct, choiceMode: r.ChoiceMode, mode: r.Mode, sourceRunId: r.SourceRunId, sourceRunRevision: r.SourceRunRevision, findingIndexes: r.FindingIndexes, objective: r.Objective));
 api.MapGet("/editorial/{id:guid}", (Guid id, ProjectWorkflow e, CancellationToken ct) => e.Get(id, ct));
 api.MapPost("/editorial/{id:guid}/step", (Guid id, RevisionRequest r, ProjectWorkflow e, CancellationToken ct) => e.Step(id, r.Revision, ct));
 api.MapPost("/editorial/{id:guid}/apply", async (Guid id, RevisionRequest r, ProjectWorkflow e, Autopilot p, CancellationToken ct) =>
@@ -564,7 +564,7 @@ public sealed record AutopilotStart(int MaxRepairs, int MaxAiCalls = 100, bool A
     public bool? LegacyApply { get => null; init { if (value.HasValue) AutoApplyTeamWork = value.Value; } }
 }
 public sealed record ProjectWorkStart(long Revision, string Kind, string? FeatureId, string ChoiceMode = "off", string Mode = "create",
-    Guid? SourceRunId = null, long? SourceRunRevision = null, int[]? FindingIndexes = null);
+    Guid? SourceRunId = null, long? SourceRunRevision = null, int[]? FindingIndexes = null, string? Objective = null);
 public sealed record ProjectChoicesRequest(long Revision, ProjectChoiceSelection[] Selections);
 public sealed record ProjectWorkFork(long Revision, int Round, string? Candidate);
 public sealed record DecisionRequest(string Topic, string Decision, string Reason);

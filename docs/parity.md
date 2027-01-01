@@ -90,3 +90,7 @@ See [project evaluation](project-evaluation.md) and its [verification](../report
 See [design completion](design-completion.md) and its [verification](../reports/tests/design-completion.md).
 
 See [design finding resolution](design-resolution.md) and its [verification](../reports/tests/design-resolution.md).
+
+See [design field completion](design-field-completion.md) and its [verification](../reports/tests/design-field-completion.md).
+
+See [design revision](design-revision.md) and its [verification](../reports/tests/design-revision.md).

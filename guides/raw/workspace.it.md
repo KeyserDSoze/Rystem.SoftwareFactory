@@ -374,3 +374,21 @@ revisione indipendente prima di applicare la proposta. La valutazione originale
 rimane disponibile.
 
 ![Rilievi del disegno](../images/design-resolution-it.png)
+
+## Completare i campi del disegno
+
+Quando il disegno attende approvazione, seleziona Completa i campi del disegno
+per proporre altri criteri di accettazione, flussi di test o dipendenze. Le
+voci esistenti e la struttura restano invariate. Esamina la proposta prima
+di applicarla.
+
+![Completamento campi](../images/design-field-completion-it.png)
+
+## Rifinire o riscrivere il disegno
+
+Seleziona l’ambito del progetto o della funzionalità, apri Rifinisci o
+riscrivi il disegno e inserisci un obiettivo. La rifinitura conserva la
+struttura. La riscrittura può riorganizzare le funzionalità mantenendo gli ID.
+Esamina la proposta prima di applicarla.
+
+![Revisione del disegno](../images/design-revision-it.png)

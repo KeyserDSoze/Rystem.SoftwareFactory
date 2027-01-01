@@ -367,3 +367,19 @@ to address and create a resolution proposal. Inspect the independent review
 before applying the proposal. The original evaluation stays available.
 
 ![Design findings](../images/design-resolution-en.png)
+
+## Complete design fields
+
+While a design awaits approval, select Complete design fields to propose
+additional acceptance criteria, test flows or dependencies. Existing entries
+and feature structure are preserved. Review the proposal before applying it.
+
+![Design field completion](../images/design-field-completion-en.png)
+
+## Refine or rewrite a design
+
+Select the project or feature scope, open Refine or rewrite design, and enter
+an objective. Refinement preserves feature structure. Rewrite can reorganize
+features while retaining their IDs. Review the proposal before applying it.
+
+![Design revision](../images/design-revision-en.png)

@@ -34,7 +34,7 @@ export type StakeholderPersona = { id: string; name: string; role: string; goals
 export type WorkFinding = { severity: string; evidence: string; recommendation: string };
 export type DesignResolution = { sourceRunId: string; sourceRunRevision: number; findings: { index: number; roleId: string; stage: string; finding: WorkFinding }[] };
 export type ProjectWorkRun = { id: string; projectId: string; baseRevision: number; kind: ProjectWorkKind; featureId: string | null;
-  phase: string; round: number; calls: number; createdAt: string; message: string | null; mode?: 'create' | 'evaluate' | 'complete' | 'resolve'; resolution?: DesignResolution | null;
+  phase: string; round: number; calls: number; createdAt: string; message: string | null; mode?: 'create' | 'evaluate' | 'complete' | 'complete-fields' | 'resolve' | 'refine' | 'rewrite'; resolution?: DesignResolution | null; objective?: string | null;
   lineup: { creator: { id: string }; reviewers: { id: string }[]; projectManager: { id: string }; maxRounds: number; minimumScore: number; criteriaTargets?: Record<string, number>; minimumReviewerAverage?: number | null; minimumReviewerVotes?: number };
   ideas: { roleId: string; round: number; text: string }[]; selectedIdeaIndexes?: number[] | null;
   consultations?: { roleId: string; round: number; text: string }[] | null;

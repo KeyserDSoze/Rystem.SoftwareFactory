@@ -11,5 +11,4 @@ and application. The ordinary review, project manager and approval gates
 still apply. Concurrent project edits invalidate the work session.
 
 The API accepts `mode: "complete"` for design in `DesignReady`. This mode
-does not fill individual fields or modify code and tests. Use ordinary design
-work to revise existing fields. Autopilot does not start completion itself.
+does not fill individual fields or modify code and tests. Use [field completion](design-field-completion.md) to append criteria, flows and dependencies, or design resolution to revise existing fields. Autopilot does not start completion itself.

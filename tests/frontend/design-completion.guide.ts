@@ -22,7 +22,7 @@ for (const language of ['en', 'it']) {
     });
     await page.goto('/');
     await page.getByRole('button', { name: /Inventory/ }).click();
-    const button = page.getByRole('button', { name: language === 'it' ? 'Completa il disegno' : 'Complete design' });
+    const button = page.getByRole('button', { name: language === 'it' ? 'Completa il disegno' : 'Complete design', exact: true });
     await expect(button).toBeVisible();
     await button.locator('../..').screenshot({ path: resolve(dir, 'design-completion-' + language + '.png') });
   });

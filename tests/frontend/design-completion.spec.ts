@@ -25,7 +25,7 @@ test('Complete design starts a preservation-only work session', async ({ page })
   await page.goto('/');
   await page.getByRole('button', { name: /Inventory/ }).click();
   const panel = page.locator('.work-panel');
-  await panel.getByRole('button', { name: 'Complete design' }).click();
+  await panel.getByRole('button', { name: 'Complete design', exact: true }).click();
   await expect(panel.getByText('design · completion · create', { exact: false })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Next step' })).toBeVisible();
 });
