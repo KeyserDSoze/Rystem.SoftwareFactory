@@ -103,6 +103,26 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         if (featureId is not null && (kind is "scaffold" or "review" || Find(p.Features, featureId) is null))
             throw new DomainException("Select an existing feature for this project work stage.");
     }
+    // Existing siblings must remain in their original positions. New siblings
+    // may only be appended, including within an existing feature.
+    private static void ValidateCompletion(Feature[] before, Feature[] after)
+    {
+        bool added = false;
+        void Compare(Feature[] oldItems, Feature[] newItems)
+        {
+            if (newItems.Length < oldItems.Length) throw new DomainException("Completion cannot remove existing features.");
+            if (newItems.Length > oldItems.Length) added = true;
+            for (int i = 0; i < oldItems.Length; i++)
+            {
+                var oldItem = oldItems[i]; var newItem = newItems[i];
+                if (Encode(oldItem with { Children = [] }) != Encode(newItem with { Children = [] }))
+                    throw new DomainException("Completion cannot change or reorder existing features.");
+                Compare(oldItem.Children, newItem.Children);
+            }
+        }
+        Compare(before, after);
+        if (!added) throw new DomainException("Completion must add at least one feature or subfeature.");
+    }
     private static string EvaluationSnapshot(SoftwareProject p, string kind, string? featureId)
     {
         if (!Kinds.Contains(kind) || featureId is not null && kind != "design")
@@ -243,12 +263,20 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         DateTimeOffset? pilotStartedAt = null, string choiceMode = "off", string mode = "create")
     {
         if (choiceMode is not ("off" or "before-apply" or "loop")) throw new DomainException("Invalid project choice mode.");
-        if (mode is not ("create" or "evaluate") || mode == "evaluate" && (choiceMode != "off" || pilotStartedAt is not null))
+        if (mode is not ("create" or "evaluate" or "complete") || mode == "evaluate" && (choiceMode != "off" || pilotStartedAt is not null) ||
+            mode == "complete" && (kind != "design" || pilotStartedAt is not null))
             throw new DomainException("Invalid project work mode.");
         var project = await factory.Project(projectId, ct);
         if (project.Revision != revision) throw new ConcurrencyException();
         string? snapshot = mode == "evaluate" ? EvaluationSnapshot(project.Value, kind, featureId) : null;
-        if (mode == "create") CheckStage(project.Value, kind, featureId);
+        if (mode != "evaluate") CheckStage(project.Value, kind, featureId);
+        if (mode == "complete")
+        {
+            if (project.Value.Stage != ProjectStage.DesignReady || project.Value.Features.Length == 0)
+                throw new DomainException("Completion requires a saved design awaiting approval.");
+            var scope = featureId is null ? project.Value.Features : [Find(project.Value.Features, featureId)!];
+            if (Encode(scope).Length > 250_000) throw new DomainException("The design exceeds the completion size limit.");
+        }
         var settings = (await factory.Settings(ct)).Value;
         var selection = (await new ProjectTeamAssignments(store, factory).Get(projectId, ct)).Value;
         var preset = ProjectTeamPresetRules.Resolve(settings, kind, selection.PresetIds.GetValueOrDefault(kind));
@@ -322,6 +350,12 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
     private SoftwareProject Materialize(SoftwareProject p, ProjectWorkRun run, string candidate)
     {
         CheckStage(p, run.Kind, run.FeatureId);
+        if (run.Mode == "complete" && run.Kind == "design")
+        {
+            var updated = DesignProject(p, run.FeatureId, Parse<FeaturesPayload>(candidate).Features);
+            ValidateCompletion(p.Features, updated.Features);
+            return updated;
+        }
         return run.Kind switch
         {
             "design" => DesignProject(p, run.FeatureId, Parse<FeaturesPayload>(candidate).Features),
@@ -470,10 +504,14 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                     "code" => "{\"artifacts\":[{\"path\":\"src/...\",\"content\":\"complete file\"}]}. Implement the verified failing tests using DDD. Do not change tests.",
                     _ => "{\"review\":\"Markdown review of evidence, risks and coverage\"}"
                 };
-                var response = await Call(r.Lineup.Creator, "Create the " + r.Kind + " deliverable. Return only JSON matching " + shape +
+                var response = await Call(r.Lineup.Creator, (r.Mode == "complete"
+                    ? "Complete the saved design by adding missing features or subfeatures. Preserve every existing field and sibling order exactly. Append new siblings only. Return the full selected design, including unchanged features. "
+                    : "Create the " + r.Kind + " deliverable. ") + "Return only JSON matching " + shape +
                     (r.ChoiceAnswers is { Length: > 0 } ? " Respect the recorded user choices when revising the candidate." : "") +
                     (r.FeatureId is null ? "" : " Work only on feature " + r.FeatureId + ". For design return exactly that feature. For tests include its flow IDs and relevant cross-feature flows. Preserve previous work when replacing a file."),
-                    new { context, featureId = r.FeatureId, ideas = r.SelectedIdeaIndexes is null ? r.Ideas : r.SelectedIdeaIndexes.Select(i => r.Ideas[i]).ToArray(), consultations = r.Consultations, research = researchEvidence, choices = r.ChoiceAnswers, previous = last?.Candidate, decision = last?.Decision, acceptanceDecision = last?.AcceptanceDecision,
+                    new { context, featureId = r.FeatureId,
+                        existingFeatures = r.Mode == "complete" ? r.FeatureId is null ? p.Features : [Find(p.Features, r.FeatureId)!] : null,
+                        ideas = r.SelectedIdeaIndexes is null ? r.Ideas : r.SelectedIdeaIndexes.Select(i => r.Ideas[i]).ToArray(), consultations = r.Consultations, research = researchEvidence, choices = r.ChoiceAnswers, previous = last?.Candidate, decision = last?.Decision, acceptanceDecision = last?.AcceptanceDecision,
                         acceptanceReviews = last?.AcceptanceReviews,
                         scaffold = r.Kind == "scaffold" ? Scaffold.Generate(p).Select(a => new { a.Path, content = Clip(a.Content, 300) }) : null }, ct);
                 var candidate = NormalizeCandidate(p, r, response);
@@ -609,7 +647,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 next = next with { StakeholderHistory = uses };
             }
             ct.ThrowIfCancellationRequested();
-            if (r.Mode == "evaluate" && (await factory.Project(r.ProjectId, ct)).Revision != r.BaseRevision)
+            if (r.Mode is "evaluate" or "complete" && (await factory.Project(r.ProjectId, ct)).Revision != r.BaseRevision)
                 throw new ConcurrencyException();
             if (pilotLease is Guid owner)
             {

@@ -357,3 +357,11 @@ risultato salvato e avvia la valutazione. Consulta il verdetto e i rilievi
 nella sessione. La valutazione non applica modifiche.
 
 ![Project evaluation](../images/project-evaluation-it.png)
+
+## Completare un disegno salvato
+
+Nello spazio della squadra seleziona Completa il disegno quando il disegno
+attende approvazione. Scegli una funzionalità per aggiungere sottofunzionalità
+al suo interno. I campi e l’ordine esistenti restano invariati. Valuta le aggiunte.
+
+![Design completion](../images/design-completion-it.png)

@@ -25,7 +25,7 @@ mode retains normal creation. The evaluation uses `choiceMode: "off"`.
 | Create | Normal project team work creates and reviews a candidate. |
 | Evaluate | Evaluation reviews a saved snapshot and ends without applying it. |
 | Review | The project review stage produces a review deliverable. This does not yet cover every reference review mode. |
-| Complete | No dedicated mode for filling only missing fields yet. |
+| Complete | [Design completion](design-completion.md) adds missing features and subfeatures while preserving existing fields. Field-level completion remains open. |
 | Refine | No dedicated minimal-change mode yet. |
 | Rewrite | Normal work can produce a new candidate. A dedicated rewrite policy remains open. |
 | Compare | Revision comparison is available through Version review. |

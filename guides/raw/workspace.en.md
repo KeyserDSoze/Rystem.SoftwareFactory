@@ -351,3 +351,11 @@ deliverable and start an evaluation. Inspect the recorded verdict and findings
 in the session. Evaluation cannot apply changes.
 
 ![Project evaluation](../images/project-evaluation-en.png)
+
+## Complete a saved design
+
+In the project team workspace, select Complete design when a design awaits
+approval. Choose a feature scope to add subfeatures there. Existing fields
+and order are preserved. Review and approve the proposed additions.
+
+![Design completion](../images/design-completion-en.png)

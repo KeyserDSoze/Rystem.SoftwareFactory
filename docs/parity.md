@@ -86,3 +86,5 @@ See [model token estimates](model-tokenizers.md) and [verification](../reports/t
 See the [settings insights verification](../reports/tests/copilot-settings-insights.md).
 
 See [project evaluation](project-evaluation.md) and its [verification](../reports/tests/project-evaluation.md).
+
+See [design completion](design-completion.md) and its [verification](../reports/tests/design-completion.md).
