@@ -149,6 +149,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
   const [researchFinding, setResearchFinding] = useState('');
   const [researchReason, setResearchReason] = useState('');
   const [ideaSelection, setIdeaSelection] = useState<number[] | null>(null);
+  const [findingSelection, setFindingSelection] = useState<number[]>([]);
   const [forkRound, setForkRound] = useState<number | null>(null);
   const [forkCandidate, setForkCandidate] = useState('');
   const base = '/projects/' + project.id;
@@ -194,7 +195,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
       .then(x => { if (active && Array.isArray(x)) setReservations(x); }).catch(() => undefined);
     return () => { active = false; };
   }, [run?.value.id, run?.value.calls, run?.value.budget?.maxCostUsd]);
-  useEffect(() => { setIdeaSelection(null); }, [run?.value.id]);
+  useEffect(() => { setIdeaSelection(null); setFindingSelection([]); }, [run?.value.id]);
   useEffect(() => { setResearchSource(null); setResearchCheck(null); setResearchFinding(''); setResearchReason(''); }, [run?.value.id]);
   const perform = async (action: () => Promise<void>) => {
     setBusy(true); setError('');
@@ -279,6 +280,23 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
       setResearchSource(null); setResearchCheck(null); setResearchFinding(''); setResearchReason(''); await reload();
     });
   };
+  const sourceVersion = run?.value.mode === 'evaluate' && run.value.kind === 'design' &&
+    run.value.phase === 'evaluated' ? run.value.versions[0] : undefined;
+  const sourceFindings = sourceVersion ? [
+    ...sourceVersion.reviews.flatMap(r => r.findings.map(finding => ({ roleId: r.roleId, stage: 'review', finding }))),
+    ...(sourceVersion.acceptanceReviews ?? []).flatMap(r => r.findings.map(finding => ({ roleId: r.roleId, stage: 'acceptance', finding })))
+  ] : [];
+  const canResolve = !!sourceVersion && project.stage === 'DesignReady' && run?.value.baseRevision === revision;
+  const resolveFindings = () => {
+    if (!run || !canResolve || !findingSelection.length) return;
+    void perform(async () => {
+      const result = await request<Stored<ProjectWorkRun>>(base + '/work', 'POST', {
+        revision, kind: 'design', featureId: run.value.featureId, choiceMode: 'off', mode: 'resolve',
+        sourceRunId: run.value.id, sourceRunRevision: run.revision, findingIndexes: findingSelection
+      });
+      await reload(); setSelected(result.value.id);
+    });
+  };
   const pretty = (s: string) => { try { return JSON.stringify(JSON.parse(s), null, 2); } catch { return s; } };
   return <section className="ui-card panel work-panel">
     <h2>{tr('Project team workspace', 'Area squadra di progetto')}</h2>
@@ -319,9 +337,9 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
         <p>{tr('No saved deliverables are available yet.', 'Non ci sono ancora risultati salvati.')}</p>}
     </details>
     {runs.length > 0 && <label>{tr('Team work sessions', 'Sessioni della squadra')}<select className="ui-input" value={run?.value.id ?? ''} onChange={e => setSelected(e.target.value)}>
-      {runs.map(r => <option key={r.value.id} value={r.value.id}>{r.value.kind} · {r.value.mode === 'evaluate' ? tr('evaluation', 'valutazione') + ' · ' : r.value.mode === 'complete' ? tr('completion', 'completamento') + ' · ' : ''}{r.value.featureId ?? 'all'} · {r.value.phase} · {r.value.id.slice(0, 8)}</option>)}</select></label>}
+      {runs.map(r => <option key={r.value.id} value={r.value.id}>{r.value.kind} · {r.value.mode === 'evaluate' ? tr('evaluation', 'valutazione') + ' · ' : r.value.mode === 'complete' ? tr('completion', 'completamento') + ' · ' : r.value.mode === 'resolve' ? tr('resolution', 'risoluzione') + ' · ' : ''}{r.value.featureId ?? 'all'} · {r.value.phase} · {r.value.id.slice(0, 8)}</option>)}</select></label>}
     {run && <div className="team-card">
-      <strong>{run.value.kind} · {run.value.mode === 'evaluate' ? tr('evaluation', 'valutazione') + ' · ' : run.value.mode === 'complete' ? tr('completion', 'completamento') + ' · ' : ''}{run.value.phase} · {tr('round', 'ciclo')} {run.value.round}</strong>
+      <strong>{run.value.kind} · {run.value.mode === 'evaluate' ? tr('evaluation', 'valutazione') + ' · ' : run.value.mode === 'complete' ? tr('completion', 'completamento') + ' · ' : run.value.mode === 'resolve' ? tr('resolution', 'risoluzione') + ' · ' : ''}{run.value.phase} · {tr('round', 'ciclo')} {run.value.round}</strong>
       <p>{tr('Lead', 'Responsabile')} · {run.value.lineup.creator.id} · {tr('Reviewers', 'Revisori')} · {run.value.lineup.reviewers.map(r => r.id).join(', ')} · {tr('Project manager', 'Capo progetto')} · {run.value.lineup.projectManager.id} · {run.value.calls} AI</p>
       {!!run.value.stakeholderHistory?.length && <details><summary>{tr('Stakeholder history', 'Cronologia stakeholder')}</summary>
         {run.value.stakeholderHistory.map(s => <div key={s.firstCall}>
@@ -340,6 +358,26 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
         {' $'}{reservations.reduce((sum, r) => sum + (r.actualUsd ?? r.reservedUsd), 0).toFixed(4)}</summary>
         {reservations.map((r, i) => <p key={i}>{new Date(r.at).toLocaleString()} ·
           {' '}{r.actualUsd === null ? tr('Reserved', 'Riservato') : tr('Reported', 'Comunicata')} · ${(r.actualUsd ?? r.reservedUsd).toFixed(4)}</p>)}</details>}
+      {sourceVersion && <div className="job design-findings" data-testid="design-findings">
+        <h3>{tr('Resolve design findings', 'Risolvi rilievi del disegno')}</h3>
+        <p>{tr('Select findings to address in a new reviewed proposal. The evaluation remains unchanged.',
+          'Seleziona i rilievi da affrontare in una nuova proposta revisionata. La valutazione resta invariata.')}</p>
+        {!canResolve && <p>{tr('This evaluation no longer matches the current design revision.',
+          'Questa valutazione non corrisponde più alla revisione corrente del disegno.')}</p>}
+        {sourceFindings.map((f, index) => <label className="check-label" key={index}>
+          <input type="checkbox" checked={findingSelection.includes(index)}
+            disabled={!canResolve || busy || (!findingSelection.includes(index) && findingSelection.length >= 100)}
+            onChange={e => setFindingSelection(old => e.target.checked ? [...old, index] : old.filter(i => i !== index))}/>
+          <span>#{index} · {f.roleId} · {f.stage} · {f.finding.severity}<br/>
+            {f.finding.evidence} · {f.finding.recommendation}</span>
+        </label>)}
+        {!sourceFindings.length && <p>{tr('No findings to resolve.', 'Nessun rilievo da risolvere.')}</p>}
+        <Button disabled={!canResolve || busy || !!running || !findingSelection.length} onClick={resolveFindings}>
+          {tr('Create resolution proposal', 'Crea proposta di risoluzione')}</Button>
+      </div>}
+      {run.value.resolution && <details><summary>{tr('Selected source findings', 'Rilievi di origine selezionati')} · {run.value.resolution.sourceRunId}</summary>
+        {run.value.resolution.findings.map(f => <p key={f.index}>#{f.index} · {f.roleId} · {f.finding.evidence} · {f.finding.recommendation}</p>)}
+      </details>}
       <div className="action-row">
         {['brainstorm', 'consult', 'create', 'review', 'decide', 'acceptance-review', 'acceptance-decide'].includes(run.value.phase) && <>
           <Button disabled={busy} onClick={() => act('step')}>{tr('Next step', 'Prossimo passo')}</Button>

@@ -20,6 +20,8 @@ public sealed record WorkDecision(string Verdict, double Score, string Reason, W
     ManagerResearch? Research = null, ProjectChoice[]? Choices = null);
 public sealed record WorkVersion(int Round, string Candidate, WorkReview[] Reviews, WorkDecision? Decision,
     WorkReview[]? AcceptanceReviews = null, WorkDecision? AcceptanceDecision = null);
+public sealed record ResolutionFinding(int Index, string RoleId, string Stage, WorkFinding Finding);
+public sealed record DesignFindingResolution(Guid SourceRunId, long SourceRunRevision, ResolutionFinding[] Findings);
 public sealed record WorkContribution(string RoleId, int Round, string Text);
 public sealed record WorkLineup(RoleProfile Creator, RoleProfile[] Reviewers, RoleProfile ProjectManager, int MaxRounds, double MinimumScore,
     Dictionary<string, double>? CriteriaTargets = null, double? MinimumReviewerAverage = null, int MinimumReviewerVotes = 0,
@@ -41,7 +43,7 @@ public sealed record ProjectWorkRun(Guid Id, Guid ProjectId, long BaseRevision, 
     DateTimeOffset? PilotStartedAt = null, WorkContribution[]? Consultations = null, ResearchExchange[]? Research = null,
     WorkAcceptance? Acceptance = null, ProjectWorkBudget? Budget = null, int AcceptanceAttempts = 0, int AcceptanceReviewerIndex = 0, int[]? SelectedIdeaIndexes = null,
     string ChoiceMode = "off", ProjectChoiceAnswer[]? ChoiceAnswers = null, bool ChoiceExtraRoundUsed = false,
-    GuidanceSnapshot? Guidance = null, GuidanceUse[]? GuidanceHistory = null, StakeholderUse[]? StakeholderHistory = null, string Mode = "create");
+    GuidanceSnapshot? Guidance = null, GuidanceUse[]? GuidanceHistory = null, StakeholderUse[]? StakeholderHistory = null, string Mode = "create", DesignFindingResolution? Resolution = null);
 public sealed record ProjectDecision(Guid Id, Guid ProjectId, string Topic, string Decision, string Reason,
     DateTimeOffset At, Guid? RunId = null);
 public sealed record ContextFile(string Path, string Content, bool Truncated, int Offset = 0);
@@ -122,6 +124,43 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         }
         Compare(before, after);
         if (!added) throw new DomainException("Completion must add at least one feature or subfeature.");
+    }
+    private static void ValidateResolution(Feature[] before, Feature[] after)
+    {
+        void Compare(Feature[] oldItems, Feature[] newItems)
+        {
+            if (oldItems.Length != newItems.Length)
+                throw new DomainException("Resolution cannot add or remove features.");
+            for (int i = 0; i < oldItems.Length; i++)
+            {
+                if (oldItems[i].Id != newItems[i].Id)
+                    throw new DomainException("Resolution cannot move or rename feature IDs.");
+                Compare(oldItems[i].Children, newItems[i].Children);
+            }
+        }
+        Compare(before, after);
+        if (Encode(before) == Encode(after)) throw new DomainException("Resolution must change the design.");
+    }
+
+    private async Task<DesignFindingResolution> ResolutionSource(Guid projectId, long projectRevision, string? featureId,
+        Guid? sourceRunId, long? sourceRunRevision, int[]? indexes, CancellationToken ct)
+    {
+        if (sourceRunId is null || sourceRunRevision is null || indexes is null || indexes.Length is < 1 or > 100 ||
+            indexes.Any(i => i < 0) || indexes.Distinct().Count() != indexes.Length)
+            throw new DomainException("Select distinct findings from a completed design evaluation.");
+        var source = await Get(sourceRunId.Value, ct);
+        var r = source.Value;
+        if (source.Revision != sourceRunRevision || r.BaseRevision != projectRevision) throw new ConcurrencyException();
+        if (r.ProjectId != projectId || r.Kind != "design" || r.Mode != "evaluate" || r.Phase != "evaluated" ||
+            r.FeatureId != featureId || r.Versions.Length != 1)
+            throw new DomainException("Select a matching completed design evaluation.");
+        var version = r.Versions[0];
+        var findings = version.Reviews.SelectMany(review => review.Findings.Select(f => (review.RoleId, Stage: "review", Finding: f)))
+            .Concat((version.AcceptanceReviews ?? []).SelectMany(review =>
+                review.Findings.Select(f => (review.RoleId, Stage: "acceptance", Finding: f))))
+            .Select((f, index) => new ResolutionFinding(index, f.RoleId, f.Stage, f.Finding)).ToArray();
+        if (indexes.Any(i => i >= findings.Length)) throw new DomainException("Finding index not found.");
+        return new(sourceRunId.Value, source.Revision, indexes.Order().Select(i => findings[i]).ToArray());
     }
     private static string EvaluationSnapshot(SoftwareProject p, string kind, string? featureId)
     {
@@ -260,23 +299,28 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         }).ToArray();
     }
     public async Task<Stored<ProjectWorkRun>> Start(Guid projectId, long revision, string kind, string? featureId, CancellationToken ct,
-        DateTimeOffset? pilotStartedAt = null, string choiceMode = "off", string mode = "create")
+        DateTimeOffset? pilotStartedAt = null, string choiceMode = "off", string mode = "create",
+        Guid? sourceRunId = null, long? sourceRunRevision = null, int[]? findingIndexes = null)
     {
         if (choiceMode is not ("off" or "before-apply" or "loop")) throw new DomainException("Invalid project choice mode.");
-        if (mode is not ("create" or "evaluate" or "complete") || mode == "evaluate" && (choiceMode != "off" || pilotStartedAt is not null) ||
-            mode == "complete" && (kind != "design" || pilotStartedAt is not null))
+        if (mode is not ("create" or "evaluate" or "complete" or "resolve") || mode == "evaluate" && (choiceMode != "off" || pilotStartedAt is not null) ||
+            mode == "complete" && (kind != "design" || pilotStartedAt is not null) ||
+            mode == "resolve" && (kind != "design" || pilotStartedAt is not null || choiceMode != "off") ||
+            mode != "resolve" && (sourceRunId is not null || sourceRunRevision is not null || findingIndexes is not null))
             throw new DomainException("Invalid project work mode.");
         var project = await factory.Project(projectId, ct);
         if (project.Revision != revision) throw new ConcurrencyException();
         string? snapshot = mode == "evaluate" ? EvaluationSnapshot(project.Value, kind, featureId) : null;
         if (mode != "evaluate") CheckStage(project.Value, kind, featureId);
-        if (mode == "complete")
+        if (mode is "complete" or "resolve")
         {
             if (project.Value.Stage != ProjectStage.DesignReady || project.Value.Features.Length == 0)
-                throw new DomainException("Completion requires a saved design awaiting approval.");
+                throw new DomainException("This mode requires a saved design awaiting approval.");
             var scope = featureId is null ? project.Value.Features : [Find(project.Value.Features, featureId)!];
-            if (Encode(scope).Length > 250_000) throw new DomainException("The design exceeds the completion size limit.");
+            if (Encode(scope).Length > 250_000) throw new DomainException("The design exceeds the work size limit.");
         }
+        var resolution = mode == "resolve"
+            ? await ResolutionSource(projectId, revision, featureId, sourceRunId, sourceRunRevision, findingIndexes, ct) : null;
         var settings = (await factory.Settings(ct)).Value;
         var selection = (await new ProjectTeamAssignments(store, factory).Get(projectId, ct)).Value;
         var preset = ProjectTeamPresetRules.Resolve(settings, kind, selection.PresetIds.GetValueOrDefault(kind));
@@ -299,7 +343,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         var run = new ProjectWorkRun(Guid.NewGuid(), projectId, revision, kind, featureId, lineup,
             brainstorm.Length > 0 ? "brainstorm" : (lineup.Consultants?.Length ?? 0) > 0 ? "consult" : "create", 1, 0, [], 0, DateTimeOffset.UtcNow, brainstorm, [], PilotStartedAt: pilotStartedAt,
             Acceptance: acceptance, Budget: preset?.Budget, ChoiceMode: choiceMode,
-            Guidance: new(guidance.Value.Text, guidance.Revision), Mode: mode);
+            Guidance: new(guidance.Value.Text, guidance.Revision), Mode: mode, Resolution: resolution);
         if (snapshot is not null)
             run = run with { Phase = "review", Versions = [new(1, snapshot, [], null)] };
         return new(run, await store.Save("editorial-run", run.Id.ToString(), run, 0, ct));
@@ -350,6 +394,12 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
     private SoftwareProject Materialize(SoftwareProject p, ProjectWorkRun run, string candidate)
     {
         CheckStage(p, run.Kind, run.FeatureId);
+        if (run.Mode == "resolve" && run.Kind == "design")
+        {
+            var updated = DesignProject(p, run.FeatureId, Parse<FeaturesPayload>(candidate).Features);
+            ValidateResolution(p.Features, updated.Features);
+            return updated;
+        }
         if (run.Mode == "complete" && run.Kind == "design")
         {
             var updated = DesignProject(p, run.FeatureId, Parse<FeaturesPayload>(candidate).Features);
@@ -489,7 +539,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 var consultations = (r.Consultations ?? []).ToList();
                 var role = r.Lineup.Consultants![consultations.Count];
                 var advice = await Call(role, "Independently advise on the deliverable. Identify domain constraints, trade-offs and risks. Provide concise actionable guidance.",
-                    new { context, kind = r.Kind, featureId = r.FeatureId, ideas = r.Ideas }, ct);
+                    new { context, kind = r.Kind, featureId = r.FeatureId, ideas = r.Ideas, resolution = r.Resolution }, ct);
                 consultations.Add(new(role.Id, 1, Clip(advice, 12000)));
                 next = r with { Consultations = [.. consultations], Calls = r.Calls + 1,
                     Phase = consultations.Count == r.Lineup.Consultants!.Length ? "create" : "consult" };
@@ -504,14 +554,15 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                     "code" => "{\"artifacts\":[{\"path\":\"src/...\",\"content\":\"complete file\"}]}. Implement the verified failing tests using DDD. Do not change tests.",
                     _ => "{\"review\":\"Markdown review of evidence, risks and coverage\"}"
                 };
-                var response = await Call(r.Lineup.Creator, (r.Mode == "complete"
-                    ? "Complete the saved design by adding missing features or subfeatures. Preserve every existing field and sibling order exactly. Append new siblings only. Return the full selected design, including unchanged features. "
+                var response = await Call(r.Lineup.Creator, (r.Mode == "resolve"
+                    ? "Resolve the selected design findings. Change only fields needed to address the selected evidence and recommendations. Preserve feature IDs, order and hierarchy. Return the full selected design. "
+                    : r.Mode == "complete" ? "Complete the saved design by adding missing features or subfeatures. Preserve every existing field and sibling order exactly. Append new siblings only. Return the full selected design, including unchanged features. "
                     : "Create the " + r.Kind + " deliverable. ") + "Return only JSON matching " + shape +
                     (r.ChoiceAnswers is { Length: > 0 } ? " Respect the recorded user choices when revising the candidate." : "") +
                     (r.FeatureId is null ? "" : " Work only on feature " + r.FeatureId + ". For design return exactly that feature. For tests include its flow IDs and relevant cross-feature flows. Preserve previous work when replacing a file."),
                     new { context, featureId = r.FeatureId,
-                        existingFeatures = r.Mode == "complete" ? r.FeatureId is null ? p.Features : [Find(p.Features, r.FeatureId)!] : null,
-                        ideas = r.SelectedIdeaIndexes is null ? r.Ideas : r.SelectedIdeaIndexes.Select(i => r.Ideas[i]).ToArray(), consultations = r.Consultations, research = researchEvidence, choices = r.ChoiceAnswers, previous = last?.Candidate, decision = last?.Decision, acceptanceDecision = last?.AcceptanceDecision,
+                        existingFeatures = r.Mode is "complete" or "resolve" ? r.FeatureId is null ? p.Features : [Find(p.Features, r.FeatureId)!] : null,
+                        resolution = r.Resolution, ideas = r.SelectedIdeaIndexes is null ? r.Ideas : r.SelectedIdeaIndexes.Select(i => r.Ideas[i]).ToArray(), consultations = r.Consultations, research = researchEvidence, choices = r.ChoiceAnswers, previous = last?.Candidate, decision = last?.Decision, acceptanceDecision = last?.AcceptanceDecision,
                         acceptanceReviews = last?.AcceptanceReviews,
                         scaffold = r.Kind == "scaffold" ? Scaffold.Generate(p).Select(a => new { a.Path, content = Clip(a.Content, 300) }) : null }, ct);
                 var candidate = NormalizeCandidate(p, r, response);
@@ -533,8 +584,9 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 var response = await Call(role, "Independently review the candidate for " + r.Kind +
                     ". Return only {\"findings\":[{\"severity\":\"critical|major|minor\",\"evidence\":\"specific evidence\",\"recommendation\":\"concrete fix\"}]" +
                     scoreShape + ". An empty findings list means no findings." + scoring +
+                    (r.Mode == "resolve" ? " Check whether the candidate addresses the selected source findings and preserves unrelated fields." : "") +
                     (r.ChoiceAnswers is { Length: > 0 } ? " Check that the candidate respects the recorded user choices." : ""),
-                    new { context, candidate = last.Candidate, featureId = r.FeatureId, choices = r.ChoiceAnswers }, ct);
+                    new { context, candidate = last.Candidate, featureId = r.FeatureId, choices = r.ChoiceAnswers, resolution = r.Resolution }, ct);
                 var assessment = Parse<FindingsPayload>(response);
                 WorkVoting.Validate(assessment.Score, assessment.Criteria, voting);
                 var findings = assessment.Findings;
@@ -564,8 +616,9 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 var reviews = last.AcceptanceReviews ?? [];
                 var response = await Call(voting.ProjectManager, "Independently decide whether to accept the candidate. Return only " +
                     "{\"verdict\":\"approve|revise\",\"score\":0,\"reason\":\"why\",\"actions\":[{\"finding\":0,\"decision\":\"accept|reject\",\"reason\":\"why\",\"fix\":\"specific fix or empty\"}]}. " +
-                    "Address every acceptance finding in order. Do not request research.",
-                    new { context, candidate = last.Candidate, reviews, minimumScore = voting.MinimumScore }, ct);
+                    "Address every acceptance finding in order. Do not request research." +
+                    (r.Mode == "resolve" ? " Assess the candidate against the selected source findings." : ""),
+                    new { context, candidate = last.Candidate, reviews, resolution = r.Resolution, minimumScore = voting.MinimumScore }, ct);
                 var decision = Parse<WorkDecision>(response);
                 if (decision.Research is not null || r.Mode == "evaluate" && decision.Choices is { Length: > 0 })
                     throw new DomainException("Acceptance cannot request research or evaluation choices.");
@@ -600,7 +653,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                     "{\"verdict\":\"approve|revise\",\"score\":0,\"reason\":\"why\",\"actions\":[{\"finding\":0,\"decision\":\"accept|reject\",\"reason\":\"why\",\"fix\":\"specific fix or empty\"}]}. " +
                     "Number findings from zero in review order and address every finding." + researchInstruction + choiceInstruction,
                     new { context, candidate = last.Candidate, reviews = last.Reviews, consultations = r.Consultations,
-                        research = requests, researchEvidence, choices = r.ChoiceAnswers, minimumScore = r.Lineup.MinimumScore }, ct);
+                        research = requests, researchEvidence, choices = r.ChoiceAnswers, resolution = r.Resolution, minimumScore = r.Lineup.MinimumScore }, ct);
                 var decision = Parse<WorkDecision>(response);
                 ValidateDecision(decision, last.Reviews);
                 if (r.ChoiceMode is "before-apply" or "loop") ValidateChoices(decision.Choices);
@@ -647,7 +700,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 next = next with { StakeholderHistory = uses };
             }
             ct.ThrowIfCancellationRequested();
-            if (r.Mode is "evaluate" or "complete" && (await factory.Project(r.ProjectId, ct)).Revision != r.BaseRevision)
+            if (r.Mode is "evaluate" or "complete" or "resolve" && (await factory.Project(r.ProjectId, ct)).Revision != r.BaseRevision)
                 throw new ConcurrencyException();
             if (pilotLease is Guid owner)
             {

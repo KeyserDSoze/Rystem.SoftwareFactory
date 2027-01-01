@@ -359,3 +359,11 @@ approval. Choose a feature scope to add subfeatures there. Existing fields
 and order are preserved. Review and approve the proposed additions.
 
 ![Design completion](../images/design-completion-en.png)
+
+## Resolve design findings
+
+Open a completed design evaluation for the current revision. Select the findings
+to address and create a resolution proposal. Inspect the independent review
+before applying the proposal. The original evaluation stays available.
+
+![Design findings](../images/design-resolution-en.png)

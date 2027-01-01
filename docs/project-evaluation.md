@@ -29,6 +29,8 @@ mode retains normal creation. The evaluation uses `choiceMode: "off"`.
 | Refine | No dedicated minimal-change mode yet. |
 | Rewrite | Normal work can produce a new candidate. A dedicated rewrite policy remains open. |
 | Compare | Revision comparison is available through Version review. |
-| Resolve | Findings can drive another work round. A dedicated findings-resolution mode remains open. |
+| Resolve | [Design resolution](design-resolution.md) creates a reviewed proposal from selected findings. Other deliverables remain open. |
 
 The reference is the pinned [engine documentation](https://github.com/KeyserDSoze/GhostWriterFramework/blob/b05d1356913ac2e94ec1248f3cc9df881c716ef9/docs/editorial-engine.md).
+
+For selected findings on a current design evaluation, see [design resolution](design-resolution.md).

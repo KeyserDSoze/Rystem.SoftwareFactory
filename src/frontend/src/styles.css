@@ -173,3 +173,6 @@ input[type=checkbox] { accent-color: var(--primary); }
 .annotation-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end; margin-top: 16px; }
 .annotation-row { border-bottom: 1px solid var(--border); padding: 12px 0; }
 .annotation-row .check-label { display: inline-flex; }
+
+.team-card > .design-findings { grid-column: 1 / -1; }
+.design-findings .check-label { align-items: flex-start; margin: 8px 0; }

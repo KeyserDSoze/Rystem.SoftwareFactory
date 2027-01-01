@@ -365,3 +365,12 @@ attende approvazione. Scegli una funzionalità per aggiungere sottofunzionalità
 al suo interno. I campi e l’ordine esistenti restano invariati. Valuta le aggiunte.
 
 ![Design completion](../images/design-completion-it.png)
+
+## Risolvere i rilievi del disegno
+
+Apri una valutazione del disegno relativa alla revisione corrente. Seleziona
+i rilievi da affrontare e crea una proposta di risoluzione. Esamina la
+revisione indipendente prima di applicare la proposta. La valutazione originale
+rimane disponibile.
+
+![Rilievi del disegno](../images/design-resolution-it.png)
