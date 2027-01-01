@@ -21,7 +21,7 @@ public sealed record WorkDecision(string Verdict, double Score, string Reason, W
 public sealed record WorkVersion(int Round, string Candidate, WorkReview[] Reviews, WorkDecision? Decision,
     WorkReview[]? AcceptanceReviews = null, WorkDecision? AcceptanceDecision = null);
 public sealed record ResolutionFinding(int Index, string RoleId, string Stage, WorkFinding Finding);
-public sealed record DesignFindingResolution(Guid SourceRunId, long SourceRunRevision, ResolutionFinding[] Findings);
+public sealed record WorkFindingResolution(Guid SourceRunId, long SourceRunRevision, ResolutionFinding[] Findings);
 public sealed record WorkContribution(string RoleId, int Round, string Text);
 public sealed record WorkLineup(RoleProfile Creator, RoleProfile[] Reviewers, RoleProfile ProjectManager, int MaxRounds, double MinimumScore,
     Dictionary<string, double>? CriteriaTargets = null, double? MinimumReviewerAverage = null, int MinimumReviewerVotes = 0,
@@ -43,7 +43,7 @@ public sealed record ProjectWorkRun(Guid Id, Guid ProjectId, long BaseRevision, 
     DateTimeOffset? PilotStartedAt = null, WorkContribution[]? Consultations = null, ResearchExchange[]? Research = null,
     WorkAcceptance? Acceptance = null, ProjectWorkBudget? Budget = null, int AcceptanceAttempts = 0, int AcceptanceReviewerIndex = 0, int[]? SelectedIdeaIndexes = null,
     string ChoiceMode = "off", ProjectChoiceAnswer[]? ChoiceAnswers = null, bool ChoiceExtraRoundUsed = false,
-    GuidanceSnapshot? Guidance = null, GuidanceUse[]? GuidanceHistory = null, StakeholderUse[]? StakeholderHistory = null, string Mode = "create", DesignFindingResolution? Resolution = null, string? Objective = null);
+    GuidanceSnapshot? Guidance = null, GuidanceUse[]? GuidanceHistory = null, StakeholderUse[]? StakeholderHistory = null, string Mode = "create", WorkFindingResolution? Resolution = null, string? Objective = null, string[]? ArtifactPaths = null);
 public sealed record ProjectDecision(Guid Id, Guid ProjectId, string Topic, string Decision, string Reason,
     DateTimeOffset At, Guid? RunId = null);
 public sealed record ContextFile(string Path, string Content, bool Truncated, int Offset = 0);
@@ -90,8 +90,19 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
     private static Feature[] ReplaceFeature(Feature[] features, string id, Feature replacement) =>
         features.Select(f => f.Id == id ? replacement : f with { Children = ReplaceFeature(f.Children, id, replacement) }).ToArray();
 
-    private static void CheckStage(SoftwareProject p, string kind, string? featureId)
+    private static void CheckStage(SoftwareProject p, string kind, string? featureId, string mode = "create")
     {
+        if (mode is "complete" or "refine" or "rewrite" or "resolve" && ArtifactWork.Supports(kind))
+        {
+            bool ready = kind switch
+            {
+                "scaffold" => p.Stage == ProjectStage.ScriptReady,
+                "tests" => p.Stage == ProjectStage.TestsReady,
+                _ => p.Stage == ProjectStage.CodeReady
+            };
+            if (!ready || featureId is not null) throw new DomainException("Select saved artifacts at the matching stage.");
+            return;
+        }
         bool valid = kind switch
         {
             "design" => p.Stage is ProjectStage.Draft or ProjectStage.DesignReady,
@@ -185,18 +196,19 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         if (Encode(before) == Encode(after)) throw new DomainException("Rewrite must change the design.");
     }
 
-    private async Task<DesignFindingResolution> ResolutionSource(Guid projectId, long projectRevision, string? featureId,
-        Guid? sourceRunId, long? sourceRunRevision, int[]? indexes, CancellationToken ct)
+    private async Task<WorkFindingResolution> ResolutionSource(Guid projectId, long projectRevision, string kind, string? featureId,
+        Guid? sourceRunId, long? sourceRunRevision, int[]? indexes, string[]? paths, CancellationToken ct)
     {
         if (sourceRunId is null || sourceRunRevision is null || indexes is null || indexes.Length is < 1 or > 100 ||
             indexes.Any(i => i < 0) || indexes.Distinct().Count() != indexes.Length)
-            throw new DomainException("Select distinct findings from a completed design evaluation.");
+            throw new DomainException("Select distinct findings from a completed evaluation.");
         var source = await Get(sourceRunId.Value, ct);
         var r = source.Value;
         if (source.Revision != sourceRunRevision || r.BaseRevision != projectRevision) throw new ConcurrencyException();
-        if (r.ProjectId != projectId || r.Kind != "design" || r.Mode != "evaluate" || r.Phase != "evaluated" ||
-            r.FeatureId != featureId || r.Versions.Length != 1)
-            throw new DomainException("Select a matching completed design evaluation.");
+        if (r.ProjectId != projectId || r.Kind != kind || r.Mode != "evaluate" || r.Phase != "evaluated" ||
+            r.FeatureId != featureId || r.Versions.Length != 1 ||
+            r.ArtifactPaths is not null && (paths is null || paths.Any(path => !r.ArtifactPaths.Contains(path, StringComparer.Ordinal))))
+            throw new DomainException("Select a matching completed evaluation covering the selected scope.");
         var version = r.Versions[0];
         var findings = version.Reviews.SelectMany(review => review.Findings.Select(f => (review.RoleId, Stage: "review", Finding: f)))
             .Concat((version.AcceptanceReviews ?? []).SelectMany(review =>
@@ -205,7 +217,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         if (indexes.Any(i => i >= findings.Length)) throw new DomainException("Finding index not found.");
         return new(sourceRunId.Value, source.Revision, indexes.Order().Select(i => findings[i]).ToArray());
     }
-    private static string EvaluationSnapshot(SoftwareProject p, string kind, string? featureId)
+    private static string EvaluationSnapshot(SoftwareProject p, string kind, string? featureId, string[]? paths)
     {
         if (!Kinds.Contains(kind) || featureId is not null && kind != "design")
             throw new DomainException("Select a supported evaluation kind and scope.");
@@ -233,17 +245,8 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                 "code" => p.Stage is ProjectStage.CodeReady or ProjectStage.GreenVerified or ProjectStage.Reviewed,
                 _ => false
             };
-            bool Matches(Artifact a) => kind switch
-            {
-                "tests" => a.Path.StartsWith("tests/", StringComparison.Ordinal),
-                "code" => a.Path.StartsWith("src/", StringComparison.Ordinal),
-                _ => !a.Path.StartsWith("tests/", StringComparison.Ordinal) &&
-                    (!a.Path.StartsWith("src/", StringComparison.Ordinal) ||
-                     a.Path.EndsWith(".csproj", StringComparison.Ordinal) ||
-                     a.Path.EndsWith("/package.json", StringComparison.Ordinal) ||
-                     a.Path.EndsWith(".slnx", StringComparison.Ordinal))
-            };
-            var artifacts = p.Artifacts.Where(Matches).OrderBy(a => a.Path, StringComparer.Ordinal).ToArray();
+            var artifacts = paths is null ? p.Artifacts.Where(a => ArtifactWork.Matches(kind, a.Path))
+                .OrderBy(a => a.Path, StringComparer.Ordinal).ToArray() : ArtifactWork.Select(p, kind, paths);
             if (!ready || artifacts.Length == 0) throw new DomainException("There is no " + kind + " deliverable to evaluate.");
             snapshot = Encode(new ArtifactsPayload(artifacts));
         }
@@ -343,22 +346,29 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
     }
     public async Task<Stored<ProjectWorkRun>> Start(Guid projectId, long revision, string kind, string? featureId, CancellationToken ct,
         DateTimeOffset? pilotStartedAt = null, string choiceMode = "off", string mode = "create",
-        Guid? sourceRunId = null, long? sourceRunRevision = null, int[]? findingIndexes = null, string? objective = null)
+        Guid? sourceRunId = null, long? sourceRunRevision = null, int[]? findingIndexes = null, string? objective = null, string[]? artifactPaths = null)
     {
         if (choiceMode is not ("off" or "before-apply" or "loop")) throw new DomainException("Invalid project choice mode.");
-        if (mode is not ("create" or "evaluate" or "complete" or "complete-fields" or "resolve" or "refine" or "rewrite") || mode == "evaluate" && (choiceMode != "off" || pilotStartedAt is not null) ||
-            mode is "complete" or "complete-fields" && (kind != "design" || pilotStartedAt is not null) ||
-            mode is "refine" or "rewrite" && (kind != "design" || pilotStartedAt is not null || choiceMode != "off" ||
-                string.IsNullOrWhiteSpace(objective) || objective.Length > 4000) ||
+        bool advanced = mode is "complete" or "complete-fields" or "resolve" or "refine" or "rewrite";
+        bool artifact = ArtifactWork.Supports(kind);
+        if (mode is not ("create" or "evaluate" or "complete" or "complete-fields" or "resolve" or "refine" or "rewrite") ||
+            mode == "evaluate" && (choiceMode != "off" || pilotStartedAt is not null) ||
+            advanced && (pilotStartedAt is not null || kind != "design" && !artifact) ||
+            mode == "complete-fields" && kind != "design" ||
+            mode is "refine" or "rewrite" && (choiceMode != "off" || string.IsNullOrWhiteSpace(objective) || objective.Length > 4000) ||
             mode is not ("refine" or "rewrite") && objective is not null ||
-            mode == "resolve" && (kind != "design" || pilotStartedAt is not null || choiceMode != "off") ||
-            mode != "resolve" && (sourceRunId is not null || sourceRunRevision is not null || findingIndexes is not null))
+            mode == "resolve" && choiceMode != "off" ||
+            mode != "resolve" && (sourceRunId is not null || sourceRunRevision is not null || findingIndexes is not null) ||
+            artifact && advanced && choiceMode != "off" ||
+            artifactPaths is not null && (!artifact || !(advanced || mode == "evaluate")))
             throw new DomainException("Invalid project work mode.");
         var project = await factory.Project(projectId, ct);
         if (project.Revision != revision) throw new ConcurrencyException();
-        string? snapshot = mode == "evaluate" ? EvaluationSnapshot(project.Value, kind, featureId) : null;
-        if (mode != "evaluate") CheckStage(project.Value, kind, featureId);
-        if (mode is "complete" or "complete-fields" or "resolve" or "refine" or "rewrite")
+        string[]? paths = artifact && (advanced || artifactPaths is not null)
+            ? ArtifactWork.Select(project.Value, kind, artifactPaths).Select(a => a.Path).ToArray() : null;
+        string? snapshot = mode == "evaluate" ? EvaluationSnapshot(project.Value, kind, featureId, paths) : null;
+        if (mode != "evaluate") CheckStage(project.Value, kind, featureId, mode);
+        if (advanced && kind == "design")
         {
             if (project.Value.Stage != ProjectStage.DesignReady || project.Value.Features.Length == 0)
                 throw new DomainException("This mode requires a saved design awaiting approval.");
@@ -366,7 +376,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             if (Encode(scope).Length > 250_000) throw new DomainException("The design exceeds the work size limit.");
         }
         var resolution = mode == "resolve"
-            ? await ResolutionSource(projectId, revision, featureId, sourceRunId, sourceRunRevision, findingIndexes, ct) : null;
+            ? await ResolutionSource(projectId, revision, kind, featureId, sourceRunId, sourceRunRevision, findingIndexes, paths, ct) : null;
         var settings = (await factory.Settings(ct)).Value;
         var selection = (await new ProjectTeamAssignments(store, factory).Get(projectId, ct)).Value;
         var preset = ProjectTeamPresetRules.Resolve(settings, kind, selection.PresetIds.GetValueOrDefault(kind));
@@ -389,7 +399,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         var run = new ProjectWorkRun(Guid.NewGuid(), projectId, revision, kind, featureId, lineup,
             brainstorm.Length > 0 ? "brainstorm" : (lineup.Consultants?.Length ?? 0) > 0 ? "consult" : "create", 1, 0, [], 0, DateTimeOffset.UtcNow, brainstorm, [], PilotStartedAt: pilotStartedAt,
             Acceptance: acceptance, Budget: preset?.Budget, ChoiceMode: choiceMode,
-            Guidance: new(guidance.Value.Text, guidance.Revision), Mode: mode, Resolution: resolution, Objective: objective?.Trim());
+            Guidance: new(guidance.Value.Text, guidance.Revision), Mode: mode, Resolution: resolution, Objective: objective?.Trim(), ArtifactPaths: paths);
         if (snapshot is not null)
             run = run with { Phase = "review", Versions = [new(1, snapshot, [], null)] };
         return new(run, await store.Save("editorial-run", run.Id.ToString(), run, 0, ct));
@@ -439,7 +449,18 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
 
     private SoftwareProject Materialize(SoftwareProject p, ProjectWorkRun run, string candidate)
     {
-        CheckStage(p, run.Kind, run.FeatureId);
+        CheckStage(p, run.Kind, run.FeatureId, run.Mode);
+        if (ArtifactWork.Supports(run.Kind) && run.Mode is "complete" or "refine" or "rewrite" or "resolve")
+        {
+            var changes = ArtifactWork.ValidateCandidate(p, run.Kind, run.Mode, run.ArtifactPaths,
+                Parse<ArtifactsPayload>(candidate).Artifacts);
+            return run.Kind switch
+            {
+                "scaffold" => p.RepairScript(changes),
+                "tests" => p.RepairTests(changes),
+                _ => p.RepairCode(changes)
+            };
+        }
         if (run.Mode is "refine" or "rewrite" && run.Kind == "design")
         {
             var updated = DesignProject(p, run.FeatureId, Parse<FeaturesPayload>(candidate).Features);
@@ -574,7 +595,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             using var budgetScope = AiBudgetContext.Enter(r.Id, r.Budget?.MaxCostUsd);
             var project = await factory.Project(r.ProjectId, ct);
             if (project.Revision != r.BaseRevision) throw new ConcurrencyException();
-            if (r.Mode != "evaluate") CheckStage(project.Value, r.Kind, r.FeatureId);
+            if (r.Mode != "evaluate") CheckStage(project.Value, r.Kind, r.FeatureId, r.Mode);
             var p = project.Value;
             // Read once per step. Edits made during the provider call take effect
             // on the next step, and the completed step retains its own revision.
@@ -586,7 +607,8 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             string modeReview = r.Mode switch
             {
                 "refine" => " Check the objective and whether changes are limited to what is needed.",
-                "rewrite" => " Check the objective and the proposed reorganization against the saved design.",
+                "rewrite" => r.Kind == "design" ? " Check the objective and the proposed reorganization against the saved design."
+                    : " Check the objective, retained paths and required behavior against the saved files.",
                 "complete-fields" => " Check that the added entries provide useful coverage without changing existing entries.",
                 _ => ""
             };
@@ -620,7 +642,18 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                     "code" => "{\"artifacts\":[{\"path\":\"src/...\",\"content\":\"complete file\"}]}. Implement the verified failing tests using DDD. Do not change tests.",
                     _ => "{\"review\":\"Markdown review of evidence, risks and coverage\"}"
                 };
-                var response = await Call(r.Lineup.Creator, (r.Mode == "refine"
+                bool artifactRevision = ArtifactWork.Supports(r.Kind) && r.Mode is "complete" or "refine" or "rewrite" or "resolve";
+                string instruction = artifactRevision ? r.Mode switch
+                {
+                    "complete" => "Complete the selected files by appending missing content only. Preserve every existing character. ",
+                    "refine" => "Refine the selected files to meet the objective with the smallest useful changes. ",
+                    "rewrite" => "Rewrite the selected files to meet the objective. Preserve their paths and required behavior. ",
+                    _ => "Resolve the selected source findings in the selected files with minimal changes. "
+                } + "Return JSON with an artifacts array of objects containing path and content. Return every selected path exactly once and no other paths. "
+                    + (r.Kind == "code" ? "Do not change tests. Follow DDD and the verified failing tests. " :
+                        r.Kind == "tests" ? "Do not change implementation. Preserve flow markers in test names. " : "Do not change application code or tests. ")
+                    : "";
+                var response = await Call(r.Lineup.Creator, artifactRevision ? instruction : (r.Mode == "refine"
                     ? "Refine the saved design according to the user's objective. Make the smallest useful changes. Preserve feature IDs, order and hierarchy. Return the full selected design. "
                     : r.Mode == "rewrite"
                     ? "Rewrite the saved design according to the user's objective. Reorganize or add features where useful, retaining every existing feature ID as a stable reference. Return the full selected design. "
@@ -634,9 +667,10 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                     (r.FeatureId is null ? "" : " Work only on feature " + r.FeatureId + ". For design return exactly that feature. For tests include its flow IDs and relevant cross-feature flows. Preserve previous work when replacing a file."),
                     new { context, featureId = r.FeatureId,
                         existingFeatures = r.Mode is "complete" or "complete-fields" or "resolve" or "refine" or "rewrite" ? r.FeatureId is null ? p.Features : [Find(p.Features, r.FeatureId)!] : null,
+                        existingArtifacts = artifactRevision ? ArtifactWork.Select(p, r.Kind, r.ArtifactPaths) : null,
                         objective = r.Objective, resolution = r.Resolution, ideas = r.SelectedIdeaIndexes is null ? r.Ideas : r.SelectedIdeaIndexes.Select(i => r.Ideas[i]).ToArray(), consultations = r.Consultations, research = researchEvidence, choices = r.ChoiceAnswers, previous = last?.Candidate, decision = last?.Decision, acceptanceDecision = last?.AcceptanceDecision,
                         acceptanceReviews = last?.AcceptanceReviews,
-                        scaffold = r.Kind == "scaffold" ? Scaffold.Generate(p).Select(a => new { a.Path, content = Clip(a.Content, 300) }) : null }, ct);
+                        scaffold = r.Kind == "scaffold" && !artifactRevision ? Scaffold.Generate(p).Select(a => new { a.Path, content = Clip(a.Content, 300) }) : null }, ct);
                 var candidate = NormalizeCandidate(p, r, response);
                 _ = Materialize(p, r, candidate);
                 versions.Add(new(r.Round, candidate, [], null));
@@ -658,7 +692,8 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                     scoreShape + ". An empty findings list means no findings." + scoring + modeReview +
                     (r.Mode == "resolve" ? " Check whether the candidate addresses the selected source findings and preserves unrelated fields." : "") +
                     (r.ChoiceAnswers is { Length: > 0 } ? " Check that the candidate respects the recorded user choices." : ""),
-                    new { context, candidate = last.Candidate, featureId = r.FeatureId, choices = r.ChoiceAnswers, resolution = r.Resolution, objective = r.Objective }, ct);
+                    new { context, candidate = last.Candidate, featureId = r.FeatureId, choices = r.ChoiceAnswers, resolution = r.Resolution,
+                        objective = r.Objective, originalArtifacts = r.ArtifactPaths is not null ? ArtifactWork.Select(p, r.Kind, r.ArtifactPaths) : null }, ct);
                 var assessment = Parse<FindingsPayload>(response);
                 WorkVoting.Validate(assessment.Score, assessment.Criteria, voting);
                 var findings = assessment.Findings;
@@ -690,7 +725,8 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                     "{\"verdict\":\"approve|revise\",\"score\":0,\"reason\":\"why\",\"actions\":[{\"finding\":0,\"decision\":\"accept|reject\",\"reason\":\"why\",\"fix\":\"specific fix or empty\"}]}. " +
                     "Address every acceptance finding in order. Do not request research." + modeReview +
                     (r.Mode == "resolve" ? " Assess the candidate against the selected source findings." : ""),
-                    new { context, candidate = last.Candidate, reviews, resolution = r.Resolution, objective = r.Objective, minimumScore = voting.MinimumScore }, ct);
+                    new { context, candidate = last.Candidate, reviews, resolution = r.Resolution, objective = r.Objective,
+                        originalArtifacts = r.ArtifactPaths is not null ? ArtifactWork.Select(p, r.Kind, r.ArtifactPaths) : null, minimumScore = voting.MinimumScore }, ct);
                 var decision = Parse<WorkDecision>(response);
                 if (decision.Research is not null || r.Mode == "evaluate" && decision.Choices is { Length: > 0 })
                     throw new DomainException("Acceptance cannot request research or evaluation choices.");
@@ -725,7 +761,8 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
                     "{\"verdict\":\"approve|revise\",\"score\":0,\"reason\":\"why\",\"actions\":[{\"finding\":0,\"decision\":\"accept|reject\",\"reason\":\"why\",\"fix\":\"specific fix or empty\"}]}. " +
                     "Number findings from zero in review order and address every finding." + researchInstruction + choiceInstruction + modeReview,
                     new { context, candidate = last.Candidate, reviews = last.Reviews, consultations = r.Consultations,
-                        research = requests, researchEvidence, choices = r.ChoiceAnswers, resolution = r.Resolution, objective = r.Objective, minimumScore = r.Lineup.MinimumScore }, ct);
+                        research = requests, researchEvidence, choices = r.ChoiceAnswers, resolution = r.Resolution, objective = r.Objective,
+                        originalArtifacts = r.ArtifactPaths is not null ? ArtifactWork.Select(p, r.Kind, r.ArtifactPaths) : null, minimumScore = r.Lineup.MinimumScore }, ct);
                 var decision = Parse<WorkDecision>(response);
                 ValidateDecision(decision, last.Reviews);
                 if (r.ChoiceMode is "before-apply" or "loop") ValidateChoices(decision.Choices);
@@ -944,7 +981,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
         if (r.Mode == "evaluate") throw new DomainException("Evaluation snapshots cannot be forked.");
         var project = await factory.Project(r.ProjectId, ct);
         if (project.Revision != r.BaseRevision) throw new ConcurrencyException();
-        CheckStage(project.Value, r.Kind, r.FeatureId);
+        CheckStage(project.Value, r.Kind, r.FeatureId, r.Mode);
         var version = r.Versions.FirstOrDefault(v => v.Round == round) ?? throw new DomainException("Version not found.");
         var text = candidate ?? version.Candidate;
         if (text.Length > 250_000) throw new DomainException("Candidate exceeds the size limit.");
@@ -990,7 +1027,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             .Where(s => s.Length > 1).Distinct().Take(12).ToArray();
         if (terms.Length == 0) return [];
         var project = (await factory.Project(projectId, ct)).Value;
-        return project.Artifacts.Select(a =>
+        return project.Artifacts.Where(a => !RepositoryReferences.Sensitive(a.Path)).Select(a =>
         {
             var matches = terms.Where(t => a.Path.Contains(t, StringComparison.OrdinalIgnoreCase) ||
                 a.Content.Contains(t, StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -1055,7 +1092,7 @@ public sealed class ProjectWorkflow(IDocumentStore store, FactoryService factory
             (a.Path.StartsWith(".agents/", StringComparison.Ordinal) || a.Path.StartsWith(".specify/", StringComparison.Ordinal) ? 5 : 0);
         var files = new List<ContextFile>(); var remaining = Math.Min(24000, 48000 - summary.Length - features.Length - guidance.Text.Length - stakeholderChars - annotationChars -
             decisions.Sum(d => d.Topic.Length + d.Reason.Length + 30) - Encode(research).Length);
-        foreach (var a in p.Artifacts.OrderByDescending(Relevance)
+        foreach (var a in p.Artifacts.Where(a => !RepositoryReferences.Sensitive(a.Path)).OrderByDescending(Relevance)
             .ThenBy(a => a.Path, StringComparer.Ordinal))
         {
             if (remaining < 200 || files.Count >= 12) break;

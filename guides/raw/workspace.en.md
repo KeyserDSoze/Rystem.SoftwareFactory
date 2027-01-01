@@ -383,3 +383,13 @@ an objective. Refinement preserves feature structure. Rewrite can reorganize
 features while retaining their IDs. Review the proposal before applying it.
 
 ![Design revision](../images/design-revision-en.png)
+
+## Work on selected files
+
+When scaffold, tests or code await verification, open Work on selected files.
+Filter and select saved files, then evaluate, append, refine or rewrite them.
+For refinement and rewrite, describe the objective. Open a current evaluation
+to select findings and the files to resolve. Review the proposal before applying
+it. Run the required verification again in the normal workflow.
+
+![Selected-file work](../images/artifact-work-en.png)

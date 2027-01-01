@@ -7,6 +7,7 @@ import { ProjectStakeholderEditor } from './ProjectStakeholderEditor';
 import { ProjectGuidanceEditor } from './ProjectGuidanceEditor';
 import { VersionAssistant } from './VersionAssistant';
 import { DesignRevisionForm } from './DesignRevisionForm';
+import { ArtifactPicker, ArtifactWorkForm, artifactKindAt, isArtifactKind, matchesArtifact as matchesAvailable, type ArtifactKind, type ArtifactMode } from './ArtifactWorkForm';
 import { Input, Textarea } from './ui/input';
 
 const kinds: ProjectWorkKind[] = ['design', 'scaffold', 'tests', 'code', 'review'];
@@ -151,6 +152,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
   const [researchReason, setResearchReason] = useState('');
   const [ideaSelection, setIdeaSelection] = useState<number[] | null>(null);
   const [findingSelection, setFindingSelection] = useState<number[]>([]);
+  const [resolutionPaths, setResolutionPaths] = useState<string[]>([]);
   const [forkRound, setForkRound] = useState<number | null>(null);
   const [forkCandidate, setForkCandidate] = useState('');
   const base = '/projects/' + project.id;
@@ -196,7 +198,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
       .then(x => { if (active && Array.isArray(x)) setReservations(x); }).catch(() => undefined);
     return () => { active = false; };
   }, [run?.value.id, run?.value.calls, run?.value.budget?.maxCostUsd]);
-  useEffect(() => { setIdeaSelection(null); setFindingSelection([]); }, [run?.value.id]);
+  useEffect(() => { setIdeaSelection(null); setFindingSelection([]); setResolutionPaths([]); }, [run?.value.id]);
   useEffect(() => { setResearchSource(null); setResearchCheck(null); setResearchFinding(''); setResearchReason(''); }, [run?.value.id]);
   const perform = async (action: () => Promise<void>) => {
     setBusy(true); setError('');
@@ -286,19 +288,29 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
     mode === 'complete-fields' ? tr('field completion', 'completamento campi') :
     mode === 'resolve' ? tr('resolution', 'risoluzione') :
     mode === 'refine' ? tr('refinement', 'rifinitura') : mode === 'rewrite' ? tr('rewrite', 'riscrittura') : '';
-  const sourceVersion = run?.value.mode === 'evaluate' && run.value.kind === 'design' &&
+  const currentArtifactKind = artifactKindAt(project.stage);
+  const sourceArtifactKind = run && isArtifactKind(run.value.kind) ? run.value.kind : null;
+  const sourceVersion = run?.value.mode === 'evaluate' && (run.value.kind === 'design' || sourceArtifactKind) &&
     run.value.phase === 'evaluated' ? run.value.versions[0] : undefined;
   const sourceFindings = sourceVersion ? [
     ...sourceVersion.reviews.flatMap(r => r.findings.map(finding => ({ roleId: r.roleId, stage: 'review', finding }))),
     ...(sourceVersion.acceptanceReviews ?? []).flatMap(r => r.findings.map(finding => ({ roleId: r.roleId, stage: 'acceptance', finding })))
   ] : [];
-  const canResolve = !!sourceVersion && project.stage === 'DesignReady' && run?.value.baseRevision === revision;
+  const canResolve = !!sourceVersion && (sourceArtifactKind ? currentArtifactKind === sourceArtifactKind : project.stage === 'DesignReady') &&
+    run?.value.baseRevision === revision;
+  const startArtifactWork = (kind: ArtifactKind, mode: ArtifactMode, paths: string[], objective?: string) => void perform(async () => {
+    const result = await request<Stored<ProjectWorkRun>>(base + '/work', 'POST', {
+      revision, kind, featureId: null, choiceMode: 'off', mode, artifactPaths: paths, objective
+    });
+    await reload(); setSelected(result.value.id);
+  });
   const resolveFindings = () => {
-    if (!run || !canResolve || !findingSelection.length) return;
+    if (!run || !canResolve || !findingSelection.length || (sourceArtifactKind && !resolutionPaths.length)) return;
     void perform(async () => {
       const result = await request<Stored<ProjectWorkRun>>(base + '/work', 'POST', {
-        revision, kind: 'design', featureId: run.value.featureId, choiceMode: 'off', mode: 'resolve',
-        sourceRunId: run.value.id, sourceRunRevision: run.revision, findingIndexes: findingSelection
+        revision, kind: run.value.kind, featureId: run.value.featureId, choiceMode: 'off', mode: 'resolve',
+        sourceRunId: run.value.id, sourceRunRevision: run.revision, findingIndexes: findingSelection,
+        artifactPaths: sourceArtifactKind ? resolutionPaths : undefined
       });
       await reload(); setSelected(result.value.id);
     });
@@ -341,6 +353,9 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
         });
         await reload(); setSelected(r.value.id);
       })}/>}
+    {currentArtifactKind && project.artifacts.some(a => matchesAvailable(currentArtifactKind, a.path)) &&
+      <ArtifactWorkForm key={project.id + ':' + currentArtifactKind} project={project} kind={currentArtifactKind} italian={italian}
+        disabled={busy || !!running} onStart={(mode, paths, objective) => startArtifactWork(currentArtifactKind, mode, paths, objective)}/>}
     <details><summary>{tr('Evaluate existing work', 'Valuta il lavoro esistente')}</summary>
       <p>{tr('Review a saved deliverable without creating or applying changes.',
         'Valuta un risultato salvato senza creare o applicare modifiche.')}</p>
@@ -376,11 +391,14 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
         {reservations.map((r, i) => <p key={i}>{new Date(r.at).toLocaleString()} ·
           {' '}{r.actualUsd === null ? tr('Reserved', 'Riservato') : tr('Reported', 'Comunicata')} · ${(r.actualUsd ?? r.reservedUsd).toFixed(4)}</p>)}</details>}
       {sourceVersion && <div className="job design-findings" data-testid="design-findings">
-        <h3>{tr('Resolve design findings', 'Risolvi rilievi del disegno')}</h3>
+        <h3>{sourceArtifactKind ? tr('Resolve file findings', 'Risolvi rilievi dei file') : tr('Resolve design findings', 'Risolvi rilievi del disegno')}</h3>
         <p>{tr('Select findings to address in a new reviewed proposal. The evaluation remains unchanged.',
           'Seleziona i rilievi da affrontare in una nuova proposta revisionata. La valutazione resta invariata.')}</p>
-        {!canResolve && <p>{tr('This evaluation no longer matches the current design revision.',
-          'Questa valutazione non corrisponde più alla revisione corrente del disegno.')}</p>}
+        {!canResolve && <p>{sourceArtifactKind
+          ? tr('Resolution requires the current revision at the matching stage.', 'La risoluzione richiede la revisione corrente nella fase corrispondente.')
+          : tr('This evaluation no longer matches the current design revision.', 'Questa valutazione non corrisponde più alla revisione corrente del disegno.')}</p>}
+        {sourceArtifactKind && canResolve && <ArtifactPicker key={run?.value.id} project={project} kind={sourceArtifactKind}
+          paths={resolutionPaths} onChange={setResolutionPaths} italian={italian} allowed={run?.value.artifactPaths} disabled={busy || !!running}/>}
         {sourceFindings.map((f, index) => <label className="check-label" key={index}>
           <input type="checkbox" checked={findingSelection.includes(index)}
             disabled={!canResolve || busy || (!findingSelection.includes(index) && findingSelection.length >= 100)}
@@ -389,7 +407,7 @@ export function ProjectWorkWorkspace({ project, revision, italian, running, requ
             {f.finding.evidence} · {f.finding.recommendation}</span>
         </label>)}
         {!sourceFindings.length && <p>{tr('No findings to resolve.', 'Nessun rilievo da risolvere.')}</p>}
-        <Button disabled={!canResolve || busy || !!running || !findingSelection.length} onClick={resolveFindings}>
+        <Button disabled={!canResolve || busy || !!running || !findingSelection.length || (!!sourceArtifactKind && !resolutionPaths.length)} onClick={resolveFindings}>
           {tr('Create resolution proposal', 'Crea proposta di risoluzione')}</Button>
       </div>}
       {run.value.resolution && <details><summary>{tr('Selected source findings', 'Rilievi di origine selezionati')} · {run.value.resolution.sourceRunId}</summary>

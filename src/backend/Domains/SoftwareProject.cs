@@ -127,6 +127,12 @@ public sealed record SoftwareProject(
             Replace(artifacts, "", ProjectStage.ScriptReady);
     }
 
+    public SoftwareProject RepairScript(Artifact[] artifacts)
+    {
+        Require(ProjectStage.ScriptReady);
+        return Replace(artifacts, "", ProjectStage.ScriptReady);
+    }
+
     public SoftwareProject ApproveScript()
     {
         Require(ProjectStage.ScriptReady);

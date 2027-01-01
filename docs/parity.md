@@ -94,3 +94,5 @@ See [design finding resolution](design-resolution.md) and its [verification](../
 See [design field completion](design-field-completion.md) and its [verification](../reports/tests/design-field-completion.md).
 
 See [design revision](design-revision.md) and its [verification](../reports/tests/design-revision.md).
+
+See [selected-file work](artifact-work-modes.md) and its [verification](../reports/tests/artifact-work-modes.md).

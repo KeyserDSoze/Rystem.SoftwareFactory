@@ -392,3 +392,13 @@ struttura. La riscrittura può riorganizzare le funzionalità mantenendo gli ID.
 Esamina la proposta prima di applicarla.
 
 ![Revisione del disegno](../images/design-revision-it.png)
+
+## Lavorare sui file selezionati
+
+Quando scaffold, test o codice attendono la verifica, apri Lavora sui file
+selezionati. Filtra e seleziona i file salvati, poi valuta, completa in coda,
+rifinisci o riscrivi. Per rifinire o riscrivere indica un obiettivo. Apri una
+valutazione corrente per scegliere rilievi e file da risolvere. Esamina la
+proposta prima di applicarla e ripeti la verifica prevista dal flusso.
+
+![Lavoro sui file selezionati](../images/artifact-work-it.png)
